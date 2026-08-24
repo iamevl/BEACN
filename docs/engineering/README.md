@@ -5,10 +5,12 @@ This section contains technical and operational documentation for BEACN.
 ## Documents
 
 - [Administrator Recovery Console](recovery.md)
+- [Bridge FDB foundation contract](bridge-fdb-foundation.md)
+- [Topology architecture](topology-architecture.md)
+- [Topology structural fingerprint](topology-structural-fingerprint.md)
 - Authentication *(coming soon)*
 - Relationship Engine *(coming soon)*
 - SMTP and Password Recovery *(coming soon)*
-- Topology Architecture *(coming soon)*
 - Deployment and Operations *(coming soon)*
 
 ## Purpose

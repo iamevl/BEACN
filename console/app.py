@@ -44,14 +44,25 @@ from beacn.management.connectivity import (
     ManagementConnectivityService,
 )
 from beacn.management.collection import ManagementCollectionService
-from beacn.management.collectors import SSHInterfaceInventoryCollector
+from beacn.management.collectors import (
+    SSHBroadcomARLProbe,
+    SSHBridgeFDBCollector,
+    SSHInterfaceInventoryCollector,
+    SSHNetworkmapArtifactProbe,
+    SSHNetworkmapFileAccessProbe,
+    SSHNetworkmapBoundedProbe,
+    SSHNetworkmapStructureProbe,
+    SSHNetworkmapWiredProbe,
+)
 from beacn.security import credential_cipher_from_environment
 from beacn.security.access_log import SanitizedAccessLogRequestHandler
 from beacn.services.health import get_health_summary
-from beacn.relationships.manager import RelationshipManager
-from beacn.relationships.providers.generic import GenericProvider
-from beacn.relationships.providers.infrastructure import InfrastructureProvider
-from beacn.relationships.providers.manual import ManualProvider
+from beacn.relationships.evaluation import evaluate_relationships
+from beacn.relationships.topology import build_authoritative_topology
+from beacn.relationships.validation import (
+    TopologyValidationError,
+    validate_parent,
+)
 from beacn.services.snmp import get_snmp_snapshot
 
 from beacn.config import (
@@ -191,6 +202,12 @@ app.config.update(
         }
     ),
     SESSION_REFRESH_EACH_REQUEST=True,
+    MANAGEMENT_EXPERIMENTAL_ENABLED=(
+        str(os.environ.get("BEACN_ENABLE_EXPERIMENTAL_MANAGEMENT", "false"))
+        .strip()
+        .lower()
+        in {"1", "true", "yes", "on"}
+    ),
 )
 
 app.permanent_session_lifetime = timedelta(
@@ -199,6 +216,19 @@ app.permanent_session_lifetime = timedelta(
 
 management_connectivity_limiter = ConnectivityRateLimiter()
 management_collection_limiter = ConnectivityRateLimiter(limit=3, window_seconds=60)
+management_networkmap_limiter = ConnectivityRateLimiter(limit=1, window_seconds=60)
+management_networkmap_artifact_limiter = ConnectivityRateLimiter(
+    limit=1, window_seconds=60
+)
+management_networkmap_file_access_limiter = ConnectivityRateLimiter(
+    limit=1, window_seconds=60
+)
+management_networkmap_bounded_limiter = ConnectivityRateLimiter(
+    limit=1, window_seconds=60
+)
+management_networkmap_structure_limiter = ConnectivityRateLimiter(
+    limit=1, window_seconds=60
+)
 
 app.register_blueprint(
     create_monitoring_blueprint(
@@ -827,8 +857,20 @@ app.register_blueprint(
                 credential_cipher_from_environment(),
             ),
             ssh_collector=SSHInterfaceInventoryCollector(),
+            fdb_collector=SSHBridgeFDBCollector(),
+            broadcom_arl_probe=SSHBroadcomARLProbe(),
+            networkmap_wired_probe=SSHNetworkmapWiredProbe(),
+            networkmap_artifact_probe=SSHNetworkmapArtifactProbe(),
+            networkmap_file_access_probe=SSHNetworkmapFileAccessProbe(),
+            networkmap_bounded_probe=SSHNetworkmapBoundedProbe(),
+            networkmap_structure_probe=SSHNetworkmapStructureProbe(),
         ),
         collection_limiter=management_collection_limiter,
+        networkmap_limiter=management_networkmap_limiter,
+        networkmap_artifact_limiter=management_networkmap_artifact_limiter,
+        networkmap_file_access_limiter=management_networkmap_file_access_limiter,
+        networkmap_bounded_limiter=management_networkmap_bounded_limiter,
+        networkmap_structure_limiter=management_networkmap_structure_limiter,
     )
 )
 
@@ -1452,6 +1494,15 @@ def index():
         app_name=APP_NAME,
         app_version=APP_VERSION,
         app_stage=APP_STAGE,
+    )
+
+
+@app.get("/topology")
+def topology_page():
+    return render_template(
+        "topology.html",
+        app_name=APP_NAME,
+        app_version=APP_VERSION,
     )
 
 @app.route(
@@ -2134,27 +2185,17 @@ def _relationship_context():
     }
 
 
+@app.get("/api/topology")
+def authoritative_topology():
+    """Return the normal product topology without inference internals."""
+    return jsonify(build_authoritative_topology(_relationship_context()))
+
+
 @app.get("/api/relationships")
 def relationship_intelligence():
     context = _relationship_context()
 
-    manager = RelationshipManager()
-
-    manager.register(
-        InfrastructureProvider()
-    )
-
-    manager.register(
-        ManualProvider()
-    )
-
-    manager.register(
-        GenericProvider()
-    )
-
-    relationships = manager.evaluate(
-        context
-    )
+    manager, relationships = evaluate_relationships(context)
 
     # relationship.evidence already contains every candidate
     # gathered for that subject, so providers do not need to be
@@ -2998,6 +3039,19 @@ def infrastructure_create():
 
     with db_write_lock:
         with db() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                validate_parent(
+                    conn,
+                    subject_ref=f"infra:{object_id}",
+                    parent_ref=parent_ref,
+                    transport=connection_method,
+                    subject_kind="infrastructure",
+                )
+            except TopologyValidationError as exc:
+                conn.rollback()
+                return jsonify({"ok": False, "error": str(exc)}), 400
+
             conn.execute("""
                 INSERT INTO infrastructure_objects (
                     id,
@@ -3093,6 +3147,7 @@ def infrastructure_update(object_id):
 
     with db_write_lock:
         with db() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             existing = conn.execute(
                 """
                 SELECT *
@@ -3142,6 +3197,18 @@ def infrastructure_update(object_id):
             )
 
             current["updated_at"] = utc_now()
+
+            try:
+                validate_parent(
+                    conn,
+                    subject_ref=f"infra:{object_id}",
+                    parent_ref=current["parent_ref"],
+                    transport=current["connection_method"],
+                    subject_kind="infrastructure",
+                )
+            except TopologyValidationError as exc:
+                conn.rollback()
+                return jsonify({"ok": False, "error": str(exc)}), 400
 
             conn.execute("""
                 UPDATE infrastructure_objects
@@ -3409,46 +3476,30 @@ def update_device_identity(target):
 
     with db_write_lock:
         with db() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
                 "SELECT id FROM devices WHERE ip = ?",
                 (target,),
             ).fetchone()
 
             if not row:
+                conn.rollback()
                 return jsonify({
                     "ok": False,
                     "error": "Device not found.",
                 }), 404
 
-            if connection_parent_ip:
-                parent = conn.execute("""
-                    SELECT
-                        ip,
-                        device_type
-                    FROM devices
-                    WHERE ip = ?
-                """, (
-                    connection_parent_ip,
-                )).fetchone()
-
-                if not parent:
-                    return jsonify({
-                        "ok": False,
-                        "error": "Parent device was not found.",
-                    }), 400
-
-                if parent["device_type"] not in {
-                    "router",
-                    "switch",
-                    "access_point",
-                }:
-                    return jsonify({
-                        "ok": False,
-                        "error": (
-                            "Parent must be a router, switch, "
-                            "or access point."
-                        ),
-                    }), 400
+            try:
+                validate_parent(
+                    conn,
+                    subject_ref=f"device:{target}",
+                    parent_ref=connection_parent_ref,
+                    transport=connection_method,
+                    subject_kind="device",
+                )
+            except TopologyValidationError as exc:
+                conn.rollback()
+                return jsonify({"ok": False, "error": str(exc)}), 400
 
             conn.execute("""
                 UPDATE devices

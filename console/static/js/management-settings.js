@@ -20,6 +20,113 @@
   let editingSourceSnapshot = null;
   const participantLabels = new Map();
   const candidates = new Map();
+  const fdbDiagnosticMessages = Object.freeze({
+    primary_nonzero_unclassified: 'Bridge FDB collection failed before fallback was applicable.',
+    fallback_nonzero: 'Bridge FDB JSON mode was unsupported; fallback was attempted and failed.',
+    primary_parse_failed: 'Bridge FDB JSON output could not be parsed.',
+    fallback_parse_failed: 'Bridge FDB fallback output could not be parsed.',
+    persistence_failed: 'Bridge FDB collection could not be saved.',
+    timeout: 'Bridge FDB collection timed out.',
+    output_too_large: 'Bridge FDB output exceeded its safety limit.',
+    authentication_failed: 'Bridge FDB authentication failed.',
+    host_identity_changed: 'Bridge FDB host identity verification failed.',
+    configuration_invalid: 'Bridge FDB source configuration is invalid.',
+    collection_failed: 'Bridge FDB collection failed safely.',
+  });
+  const fdbCompatibilityMessages = Object.freeze({
+    plain_supported: 'Bridge FDB compatibility confirmed.',
+    plain_output_incompatible: 'Bridge FDB is available, but its output is not compatible with BEACN.',
+    plain_nonzero: 'Plain Bridge FDB compatibility could not be established.',
+    probe_timeout: 'Bridge FDB compatibility check timed out.',
+    probe_output_too_large: 'Bridge FDB compatibility output exceeded its safety limit.',
+    authentication_failed: 'Bridge FDB authentication failed.',
+    host_identity_changed: 'Bridge FDB host identity verification failed.',
+    configuration_invalid: 'Bridge FDB compatibility source is not configured.',
+    probe_failed: 'Bridge FDB compatibility could not be established.',
+  });
+  const broadcomArlCompatibilityMessages = Object.freeze({
+    broadcom_arl_supported: 'Broadcom ARL compatibility confirmed.',
+    broadcom_arl_output_incompatible: 'Broadcom ARL is available, but its output is not compatible with BEACN.',
+    broadcom_arl_nonzero: 'Broadcom ARL command was not accepted by this device.',
+    probe_timeout: 'Broadcom ARL compatibility check timed out.',
+    probe_output_too_large: 'Broadcom ARL compatibility output exceeded its safety limit.',
+    authentication_failed: 'Broadcom ARL authentication failed.',
+    host_identity_changed: 'Broadcom ARL host identity verification failed.',
+    configuration_invalid: 'Broadcom ARL compatibility source is not configured.',
+    probe_failed: 'Broadcom ARL compatibility probe failed safely.',
+  });
+  const networkmapWiredCompatibilityMessages = Object.freeze({
+    networkmap_wired_supported: 'ASUS Networkmap wired-client compatibility confirmed; no client data was saved.',
+    networkmap_wired_supported_with_unknown_fields: 'ASUS Networkmap shape is recognized with unknown fields; no client data was saved.',
+    sftp_unavailable: 'The ASUS device did not provide the required SFTP service.',
+  });
+  const networkmapArtifactMessages = Object.freeze({
+    artifact_present: 'The ASUS wired-client Networkmap artifact is present.',
+    artifact_absent: 'The ASUS wired-client Networkmap artifact is not present.',
+    command_unavailable: 'The ASUS device could not perform the safe artifact check.',
+    timeout: 'The ASUS Networkmap artifact check timed out.',
+    authentication_failed: 'ASUS Networkmap artifact-check authentication failed.',
+    host_identity_changed: 'ASUS Networkmap artifact-check host identity verification failed.',
+    configuration_invalid: 'ASUS Networkmap artifact-check source configuration is invalid.',
+    probe_failed: 'The ASUS Networkmap artifact check failed safely.',
+  });
+  const networkmapFileAccessMessages = Object.freeze({
+    regular_file_with_read_permission: 'The ASUS Networkmap artifact is a regular file and is reported readable.',
+    regular_file_not_readable: 'The ASUS Networkmap artifact is a regular file but is not reported readable.',
+    not_regular_or_unavailable: 'The ASUS Networkmap artifact is not reported as a regular file.',
+    command_unavailable: 'The ASUS device could not perform the safe file-access check.',
+    metadata_check_failed: 'The ASUS Networkmap file-access check failed safely.',
+    timeout: 'The ASUS Networkmap file-access check timed out.',
+    authentication_failed: 'ASUS Networkmap file-access authentication failed.',
+    host_identity_changed: 'ASUS Networkmap file-access host identity verification failed.',
+    configuration_invalid: 'ASUS Networkmap file-access source configuration is invalid.',
+  });
+  const networkmapBoundedMessages = Object.freeze({
+    networkmap_wired_supported: 'ASUS Networkmap format recognized; no client data was saved or displayed.',
+    networkmap_wired_supported_with_unknown_fields: 'ASUS Networkmap format recognized with unknown fields; no client data was saved or displayed.',
+    empty: 'The ASUS Networkmap artifact was empty.',
+    malformed: 'The ASUS Networkmap artifact was not valid JSON.',
+    unexpected_schema: 'The ASUS Networkmap artifact has an unexpected structure.',
+    too_large: 'The ASUS Networkmap artifact exceeded its safety limit.',
+    command_unavailable: 'The ASUS device could not perform the bounded format check.',
+    read_failed: 'The ASUS Networkmap artifact could not be read safely.',
+    timeout: 'The ASUS Networkmap format check timed out.',
+    authentication_failed: 'ASUS Networkmap format-check authentication failed.',
+    host_identity_changed: 'ASUS Networkmap host identity verification failed.',
+    configuration_invalid: 'ASUS Networkmap format-check source configuration is invalid.',
+    probe_failed: 'The ASUS Networkmap format check failed safely.',
+  });
+  const networkmapStructureMessages = Object.freeze({
+    networkmap_structure_object_empty: 'ASUS Networkmap structure is an empty object; no client values, keys, or data were displayed or saved.',
+    networkmap_structure_object_values_all_objects: 'ASUS Networkmap structure has object values; no client values, keys, or data were displayed or saved.',
+    networkmap_structure_object_values_all_arrays: 'ASUS Networkmap structure has array values; no client values, keys, or data were displayed or saved.',
+    networkmap_structure_object_values_all_other: 'ASUS Networkmap structure has non-container values; no client values, keys, or data were displayed or saved.',
+    networkmap_structure_object_values_mixed: 'ASUS Networkmap structure has mixed value containers; no client values, keys, or data were displayed or saved.',
+    networkmap_structure_array_empty: 'ASUS Networkmap structure is an empty array; no client values, keys, or data were displayed or saved.',
+    networkmap_structure_array_items_all_objects: 'ASUS Networkmap structure has object items; no client values, keys, or data were displayed or saved.',
+    networkmap_structure_array_items_all_arrays: 'ASUS Networkmap structure has array items; no client values, keys, or data were displayed or saved.',
+    networkmap_structure_array_items_all_other: 'ASUS Networkmap structure has non-container items; no client values, keys, or data were displayed or saved.',
+    networkmap_structure_array_items_mixed: 'ASUS Networkmap structure has mixed item containers; no client values, keys, or data were displayed or saved.',
+    networkmap_structure_top_level_other: 'ASUS Networkmap has a non-container top-level JSON value; no client values, keys, or data were displayed or saved.',
+    empty: 'The ASUS Networkmap artifact was empty.',
+    malformed: 'The ASUS Networkmap artifact was not valid JSON.',
+    too_large: 'The ASUS Networkmap artifact exceeded its safety limit.',
+    command_unavailable: 'The ASUS device could not perform the structural check.',
+    read_failed: 'The ASUS Networkmap structure could not be read safely.',
+    timeout: 'The ASUS Networkmap structural check timed out.',
+    authentication_failed: 'ASUS Networkmap structural-check authentication failed.',
+    host_identity_changed: 'ASUS Networkmap structural-check host identity verification failed.',
+    configuration_invalid: 'ASUS Networkmap structural-check source configuration is invalid.',
+    probe_failed: 'The ASUS Networkmap structural check failed safely.',
+  });
+
+  function fdbStatusText(value) {
+    if (!value) return 'No Bridge FDB collected';
+    if (value.status === 'failed') {
+      return fdbDiagnosticMessages[value.diagnostic] || 'Last Bridge FDB attempt failed safely.';
+    }
+    return `Last collection: ${value.collected_at} · ${value.item_count} entries`;
+  }
 
   const fieldDefinitions = {
     username_password: [['username', 'Username', 'text'], ['password', 'Password', 'password']],
@@ -256,6 +363,61 @@
     });
   }
 
+  function renderFDBRows(container, entries) {
+    if (!entries.length) {
+      container.append(element('p', 'No saved Bridge FDB entries.', 'muted'));
+      return;
+    }
+    entries.forEach(item => {
+      const row = element('div', undefined, 'management-fdb-row');
+      const identity = element('div', undefined, 'management-fdb-identity');
+      identity.append(
+        element('code', item.mac_address),
+        element('span', item.entry_class || 'unknown', 'badge'),
+      );
+      const location = [
+        item.interface_name ? `Interface ${item.interface_name}` : null,
+        item.bridge_identifier ? `Bridge ${item.bridge_identifier}` : null,
+        item.port_identifier ? `Port ${item.port_identifier}` : null,
+        item.vlan_id != null ? `VLAN ${item.vlan_id}` : null,
+      ].filter(Boolean);
+      const flags = [
+        item.is_local ? 'local' : null,
+        item.is_self ? 'self' : null,
+        item.is_router ? 'router' : null,
+        item.is_offloaded ? 'offloaded' : null,
+        item.is_external_learn ? 'external learn' : null,
+      ].filter(Boolean);
+      row.append(identity);
+      if (location.length) row.append(element('small', location.join(' · ')));
+      if (flags.length) row.append(element('small', `Flags: ${flags.join(', ')}`));
+      if (item.interface_inventory_id) {
+        row.append(element('small', `Interface inventory link: ${item.interface_inventory_id}`));
+      }
+      if (item.observed_at) row.append(element('small', `Observed: ${item.observed_at}`));
+      container.append(row);
+    });
+  }
+
+  function fdbSummaryText(body) {
+    const summary = body.summary || {};
+    const statusTime = body.status?.collected_at
+      ? ` · ${body.status.status} ${body.status.collected_at}`
+      : '';
+    return [
+      `${summary.total_entries || 0} entries`,
+      `${summary.unique_mac_count || 0} unique MACs`,
+      `${summary.interface_count || 0} interfaces`,
+      `${summary.port_count || 0} ports`,
+      `${summary.vlan_count || 0} VLANs`,
+      `dynamic ${summary.entry_classes?.dynamic || 0}`,
+      `static ${summary.entry_classes?.static || 0}`,
+      `permanent ${summary.entry_classes?.permanent || 0}`,
+      `unknown ${summary.entry_classes?.unknown || 0}`,
+      `local ${summary.local_count || 0}${statusTime}`,
+    ].join(' · ');
+  }
+
   function renderSources() {
     sourceList.replaceChildren();
     sources.forEach(item => {
@@ -316,6 +478,7 @@
       }
       const interfaceEnabled = Boolean(item.capabilities.interface_inventory);
       const capabilityPanel = element('div', undefined, 'management-capability-state');
+      capabilityPanel.dataset.capability = 'interface_inventory';
       capabilityPanel.append(
         element('strong', 'Interface inventory'),
         element('span', interfaceEnabled ? 'Enabled' : 'Disabled', 'badge'),
@@ -353,6 +516,288 @@
         capabilityPanel.append(inventory);
       }
       card.append(capabilityPanel);
+
+      const fdbEnabled = Boolean(item.capabilities.bridge_fdb);
+      const fdbCapability = element('div', undefined, 'management-capability-state');
+      fdbCapability.dataset.capability = 'bridge_fdb';
+      fdbCapability.append(
+        element('strong', 'Bridge FDB'),
+        element('span', fdbEnabled ? 'Enabled' : 'Disabled', 'badge'),
+      );
+      if (fdbEnabled) {
+        const fdbPanel = element('details', undefined, 'management-inventory-panel management-fdb-panel');
+        const fdbSummary = element(
+          'summary',
+          fdbStatusText(item.bridge_fdb),
+        );
+        const fdbActions = element('div', undefined, 'settings-actions management-entry-actions');
+        const fdbResult = element('div', undefined, 'management-fdb-results');
+        let loadingFDB = false;
+        let probingFDB = false;
+
+        const loadFDB = async (offset = 0, message = '') => {
+          const body = await api(`/api/management/sources/${item.id}/bridge-fdb?limit=100&offset=${offset}`);
+          fdbResult.replaceChildren();
+          if (message) fdbResult.append(element('p', message, 'management-fdb-message'));
+          fdbResult.append(element('small', fdbSummaryText(body), 'management-fdb-summary'));
+          const rows = element('div', undefined, 'management-fdb-rows');
+          renderFDBRows(rows, body.entries || []);
+          fdbResult.append(rows);
+          const page = body.pagination || {};
+          if ((page.total || 0) > (page.limit || 100)) {
+            const pagination = element('div', undefined, 'settings-actions management-entry-actions management-fdb-pagination');
+            const previous = actionButton('Previous FDB page', () => loadFDB(Math.max(0, offset - page.limit)));
+            const next = actionButton('Next FDB page', () => loadFDB(offset + page.limit));
+            previous.disabled = offset <= 0;
+            next.disabled = offset + page.returned >= page.total;
+            pagination.append(previous, next);
+            fdbResult.append(pagination);
+          }
+          fdbSummary.textContent = fdbStatusText(body.status);
+          return body;
+        };
+
+        const collectFDB = actionButton('Collect Bridge FDB', async () => {
+          if (loadingFDB) return;
+          loadingFDB = true;
+          collectFDB.disabled = true;
+          fdbPanel.open = true;
+          fdbResult.textContent = 'Collecting Bridge FDB…';
+          try {
+            const body = await api(`/api/management/sources/${item.id}/collect/bridge-fdb`, {
+              method: 'POST', body: '{}',
+            });
+            await loadFDB(0, `${body.result.message} ${body.result.total_entries} entries.`);
+          } catch (error) {
+            fdbResult.textContent = error.message;
+          } finally {
+            loadingFDB = false;
+            collectFDB.disabled = false;
+          }
+        });
+        const inspectFDB = actionButton('Inspect saved FDB', async () => {
+          fdbPanel.open = true;
+          fdbResult.textContent = 'Loading saved Bridge FDB…';
+          try {
+            await loadFDB();
+          } catch (error) {
+            fdbResult.textContent = error.message;
+          }
+        });
+        const probeFDB = actionButton('Probe Bridge FDB compatibility', async () => {
+          if (probingFDB) return;
+          probingFDB = true;
+          probeFDB.disabled = true;
+          fdbPanel.open = true;
+          fdbResult.textContent = 'Checking Bridge FDB compatibility…';
+          try {
+            const body = await api(
+              `/api/management/sources/${item.id}/probe/bridge-fdb-compatibility`,
+              {method: 'POST', body: '{}'},
+            );
+            fdbResult.textContent = fdbCompatibilityMessages[body.result.diagnostic]
+              || 'Bridge FDB compatibility could not be established.';
+          } catch (error) {
+            fdbResult.textContent = error.message;
+          } finally {
+            probingFDB = false;
+            probeFDB.disabled = false;
+          }
+        });
+        const probeBroadcomARL = actionButton('Probe Broadcom ARL compatibility', async () => {
+          if (probingFDB) return;
+          probingFDB = true;
+          probeBroadcomARL.disabled = true;
+          fdbPanel.open = true;
+          fdbResult.textContent = 'Checking Broadcom ARL compatibility…';
+          try {
+            const body = await api(
+              `/api/management/sources/${item.id}/probe/broadcom-arl-compatibility`,
+              {method: 'POST', body: '{}'},
+            );
+            fdbResult.textContent = broadcomArlCompatibilityMessages[body.result.diagnostic]
+              || 'Broadcom ARL compatibility could not be established.';
+          } catch (error) {
+            fdbResult.textContent = error.message;
+          } finally {
+            probingFDB = false;
+            probeBroadcomARL.disabled = false;
+          }
+        });
+        const probeASUSNetworkmap = actionButton('Probe ASUS Networkmap compatibility', async () => {
+          if (probingFDB) return;
+          probingFDB = true;
+          probeASUSNetworkmap.disabled = true;
+          fdbPanel.open = true;
+          fdbResult.textContent = 'Checking ASUS Networkmap compatibility…';
+          try {
+            const body = await api(
+              `/api/management/sources/${item.id}/probe/asus-networkmap-wired`,
+              {method: 'POST', body: '{}'},
+            );
+            const result = body.result || {};
+            const fields = Array.isArray(result.approved_fields) && result.approved_fields.length
+              ? ` Approved fields: ${result.approved_fields.join(', ')}.`
+              : '';
+            const unknown = result.unknown_fields ? ' Unknown fields were present but not disclosed.' : '';
+            fdbResult.textContent = `${networkmapWiredCompatibilityMessages[result.diagnostic] || result.message || 'ASUS Networkmap compatibility could not be established.'}${fields}${unknown}`;
+          } catch (error) {
+            fdbResult.textContent = error.message;
+          } finally {
+            probingFDB = false;
+            probeASUSNetworkmap.disabled = false;
+          }
+        });
+        const checkASUSNetworkmapArtifact = actionButton('Check ASUS Networkmap artifact', async () => {
+          if (probingFDB) return;
+          probingFDB = true;
+          checkASUSNetworkmapArtifact.disabled = true;
+          fdbPanel.open = true;
+          fdbResult.textContent = 'Checking ASUS Networkmap artifact…';
+          try {
+            const body = await api(
+              `/api/management/sources/${item.id}/probe/asus-networkmap-artifact`,
+              {method: 'POST', body: '{}'},
+            );
+            const result = body.result || {};
+            fdbResult.textContent = networkmapArtifactMessages[result.diagnostic]
+              || 'The ASUS Networkmap artifact check failed safely.';
+          } catch (error) {
+            fdbResult.textContent = error.message;
+          } finally {
+            probingFDB = false;
+            checkASUSNetworkmapArtifact.disabled = false;
+          }
+        });
+        const checkASUSNetworkmapFileAccess = actionButton('Check ASUS Networkmap file access', async () => {
+          if (probingFDB) return;
+          probingFDB = true;
+          checkASUSNetworkmapFileAccess.disabled = true;
+          fdbPanel.open = true;
+          fdbResult.textContent = 'Checking ASUS Networkmap file access…';
+          try {
+            const body = await api(
+              `/api/management/sources/${item.id}/probe/asus-networkmap-file-access`,
+              {method: 'POST', body: '{}'},
+            );
+            const result = body.result || {};
+            fdbResult.textContent = networkmapFileAccessMessages[result.diagnostic]
+              || 'The ASUS Networkmap file-access check failed safely.';
+          } catch (error) {
+            fdbResult.textContent = error.message;
+          } finally {
+            probingFDB = false;
+            checkASUSNetworkmapFileAccess.disabled = false;
+          }
+        });
+        const probeASUSNetworkmapBounded = actionButton('Check ASUS Networkmap format', async () => {
+          if (probingFDB) return;
+          probingFDB = true;
+          probeASUSNetworkmapBounded.disabled = true;
+          fdbPanel.open = true;
+          fdbResult.textContent = 'Checking ASUS Networkmap format…';
+          try {
+            const body = await api(
+              `/api/management/sources/${item.id}/probe/asus-networkmap-wired-bounded`,
+              {method: 'POST', body: '{}'},
+            );
+            const result = body.result || {};
+            const fields = Array.isArray(result.approved_fields) && result.approved_fields.length
+              ? ` Approved fields: ${result.approved_fields.join(', ')}.`
+              : '';
+            const unknown = result.unknown_fields ? ' Unknown fields were present but not disclosed.' : '';
+            fdbResult.textContent = `${networkmapBoundedMessages[result.diagnostic] || 'The ASUS Networkmap format check failed safely.'}${fields}${unknown}`;
+          } catch (error) {
+            fdbResult.textContent = error.message;
+          } finally {
+            probingFDB = false;
+            probeASUSNetworkmapBounded.disabled = false;
+          }
+        });
+        const probeASUSNetworkmapStructure = actionButton('Check ASUS Networkmap structure', async () => {
+          if (probingFDB) return;
+          probingFDB = true;
+          probeASUSNetworkmapStructure.disabled = true;
+          fdbPanel.open = true;
+          fdbResult.textContent = 'Checking ASUS Networkmap structure…';
+          try {
+            const body = await api(
+              `/api/management/sources/${item.id}/probe/asus-networkmap-wired-structure`,
+              {method: 'POST', body: '{}'},
+            );
+            const result = body.result || {};
+            fdbResult.textContent = networkmapStructureMessages[result.diagnostic]
+              || 'The ASUS Networkmap structural check failed safely.';
+          } catch (error) {
+            fdbResult.textContent = error.message;
+          } finally {
+            probingFDB = false;
+            probeASUSNetworkmapStructure.disabled = false;
+          }
+        });
+        fdbActions.append(
+          collectFDB,
+          inspectFDB,
+          probeFDB,
+          probeBroadcomARL,
+          probeASUSNetworkmap,
+          checkASUSNetworkmapArtifact,
+          checkASUSNetworkmapFileAccess,
+          probeASUSNetworkmapBounded,
+          probeASUSNetworkmapStructure,
+        );
+        fdbCapability.append(element(
+          'small',
+          'Checks whether this device supports BEACN’s safe plain Bridge FDB format. No FDB data is saved.',
+          'muted',
+        ));
+        fdbCapability.append(element(
+          'small',
+          'Checks whether this Broadcom-based device exposes a safe hardware forwarding table for BEACN. No FDB data is saved.',
+          'muted',
+        ));
+        fdbCapability.append(element(
+          'small',
+          'Checks whether this ASUS/Merlin device exposes BEACN’s safe wired-client Networkmap format. No client data is saved; physical LAN-port attribution is not implied.',
+          'muted',
+        ));
+        fdbCapability.append(element(
+          'small',
+          'Checks only whether the ASUS wired-client Networkmap artifact exists. No client data is read or saved.',
+          'muted',
+        ));
+        fdbCapability.append(element(
+          'small',
+          'Checks only whether the ASUS Networkmap artifact is a regular file and is reported readable. No client data is read or saved.',
+          'muted',
+        ));
+        fdbCapability.append(element(
+          'small',
+          'Checks whether BEACN can safely read and recognize the ASUS wired-client Networkmap format. Client data is not saved or displayed; physical LAN-port attribution is not implied.',
+          'muted',
+        ));
+        fdbCapability.append(element(
+          'small',
+          'Checks only the top-level JSON container structure and immediate child container types. No client values, keys, or data are displayed or saved; physical LAN-port attribution is not implied.',
+          'muted',
+        ));
+        fdbPanel.append(fdbSummary, fdbActions, fdbResult);
+        fdbCapability.append(fdbPanel);
+      }
+      // Bridge FDB and compatibility controls remain engineering-only. They
+      // are intentionally not appended to the normal product source card.
+
+      for (const [capability, label] of [
+        ['wireless_associations', 'Wireless associations'],
+        ['neighbours', 'Neighbours'],
+      ]) {
+        const panel = element('div', undefined, 'management-capability-state');
+        panel.dataset.capability = capability;
+        panel.append(
+          element('strong', label),
+          element('span', item.capabilities[capability] ? 'Enabled' : 'Disabled', 'badge'),
+        );
+      }
       const result = element('div', undefined, 'management-result');
       const actions = element('div', undefined, 'settings-actions management-entry-actions');
       const review = element('section', undefined, 'management-trust-review');

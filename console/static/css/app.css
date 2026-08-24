@@ -1200,6 +1200,111 @@
   background: var(--panel2);
 }
 
+/* Authoritative topology dashboard summary and dedicated page */
+.topology-dashboard-path {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  overflow-x: auto;
+  padding: 4px 0;
+}
+
+.topology-dashboard-node {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 160px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel2);
+}
+
+.topology-dashboard-node-icon { font-size: 20px; }
+.topology-dashboard-node small,
+.topology-dashboard-node strong { display: block; }
+.topology-dashboard-node small { color: var(--muted); font-size: 11px; }
+.topology-dashboard-arrow { color: var(--muted); font-size: 20px; }
+.topology-dashboard-online-count { color: var(--muted); white-space: nowrap; }
+.topology-dashboard-empty { color: var(--muted); padding: 12px 0; }
+.topology-dashboard-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+}
+.button-link { color: var(--accent); font-weight: 600; text-decoration: none; }
+
+.topology-page { max-width: 1440px; margin: 0 auto; padding: 28px; }
+.topology-page-header,
+.topology-page-toolbar,
+.topology-page-section-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+.topology-page-header { margin-bottom: 22px; }
+.topology-page-header h1 { margin: 10px 0 4px; }
+.topology-page-header p { margin: 0; }
+.topology-page-nav { display: flex; gap: 8px; flex-wrap: wrap; }
+.topology-page-nav a,
+.topology-view-tabs button {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 9px 13px;
+  color: var(--muted);
+  background: var(--panel2);
+  text-decoration: none;
+  font: inherit;
+  cursor: pointer;
+}
+.topology-page-nav a.active,
+.topology-view-tabs button.active { color: var(--text); border-color: var(--accent); }
+.topology-page-toolbar { align-items: center; margin-bottom: 18px; }
+.topology-page-toolbar strong,
+.topology-page-toolbar span { display: block; }
+.topology-view-tabs { display: flex; gap: 8px; margin-bottom: 18px; }
+.topology-view-tabs button span { margin-left: 4px; color: var(--accent); }
+.topology-page-view[hidden] { display: none; }
+.topology-page-section-heading { margin-bottom: 18px; }
+.topology-page-section-heading h2 { margin: 0 0 4px; }
+.topology-page-section-heading p { margin: 0; }
+.topology-path-card { margin-bottom: 18px; }
+.topology-page-path { display: flex; align-items: center; gap: 12px; overflow-x: auto; }
+.topology-page-path-node { min-width: 150px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel2); }
+.topology-page-path-node small,
+.topology-page-path-node strong { display: block; }
+.topology-page-path-node small { color: var(--muted); font-size: 11px; }
+.topology-tree-root,
+.topology-tree-root ul { list-style: none; margin: 0; padding-left: 24px; }
+.topology-tree-root { padding-left: 0; display: grid; gap: 14px; }
+.topology-tree-item { position: relative; }
+.topology-tree-item > ul { margin-top: 10px; border-left: 1px solid var(--border); }
+.topology-tree-node { display: inline-flex; align-items: center; gap: 9px; min-width: 230px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel2); }
+.topology-tree-node span:nth-child(2) { display: grid; gap: 2px; }
+.topology-tree-node small { color: var(--muted); }
+.topology-tree-node em { margin-left: auto; color: var(--muted); font-size: 12px; font-style: normal; }
+.topology-tree-icon { color: var(--accent); }
+.topology-table-scroll { overflow-x: auto; }
+.topology-relationships-table table { width: 100%; border-collapse: collapse; }
+.topology-relationships-table th,
+.topology-relationships-table td { padding: 12px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+.topology-relationships-table th { color: var(--muted); font-size: 12px; font-weight: 600; }
+.topology-unplaced-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+.topology-unplaced-item { display: grid; gap: 5px; padding: 14px; border: 1px solid var(--border); border-radius: 11px; background: var(--panel2); }
+.topology-unplaced-item span,
+.topology-unplaced-item small { color: var(--muted); }
+
+@media (max-width: 720px) {
+  .topology-page { padding: 18px 12px; }
+  .topology-page-header,
+  .topology-page-toolbar { flex-direction: column; }
+  .topology-dashboard-path { align-items: stretch; flex-direction: column; }
+  .topology-dashboard-arrow { transform: rotate(90deg); align-self: center; }
+}
+
 @media (max-width: 700px) {
   .device-hero {
     flex-direction: column;
@@ -5179,6 +5284,33 @@ button.relationship-path-device:hover {
 
 .management-interface-row small,
 .management-interface-addresses {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.management-fdb-results,
+.management-fdb-rows {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.management-fdb-row {
+  display: grid;
+  gap: 5px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+}
+
+.management-fdb-identity {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.management-fdb-row small,
+.management-fdb-summary {
   color: var(--muted);
   overflow-wrap: anywhere;
 }

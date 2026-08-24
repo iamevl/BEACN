@@ -4,6 +4,7 @@ from beacn.relationships.provider import RelationshipProvider
 from beacn.relationships.providers.generic import GenericProvider
 from beacn.relationships.providers.infrastructure import InfrastructureProvider
 from beacn.relationships.providers.manual import ManualProvider
+from beacn.relationships.evaluation import evaluate_relationships
 
 
 ROUTER = {
@@ -37,6 +38,15 @@ def relationship_for(relationships, subject_ref):
         item for item in relationships
         if item.subject_ref == subject_ref
     )
+
+
+def test_topology_provider_set_excludes_experimental_adapters():
+    manager, _ = evaluate_relationships({"devices": [], "infrastructure": []})
+    assert [provider.name for provider in manager.providers] == [
+        "infrastructure",
+        "manual",
+        "generic",
+    ]
 
 
 def test_configured_infrastructure_parent_is_authoritative():

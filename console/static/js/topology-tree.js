@@ -260,6 +260,39 @@ function topologyTreeSetRelationship(
 }
 
 
+function topologyTreeMoveSubtree(
+    node,
+    parent,
+    {
+        transport = null,
+        source = "manual",
+        reason = "manual_override"
+    } = {}
+) {
+    if (!node || !parent || node === parent) {
+        return false;
+    }
+
+    if (topologyTreeDescendants(node).includes(parent)) {
+        return false;
+    }
+
+    if (node.parent) {
+        node.parent.children = node.parent.children.filter(child => child !== node);
+    }
+
+    topologyTreeSetRelationship(node, parent, {
+        transport,
+        source,
+        confidence: 0,
+        locked: source === "manual",
+        reason,
+        resolutionStatus: "resolved"
+    });
+    return true;
+}
+
+
 function topologyTreeResolveNode(
     identity,
     canonicalNodes,
@@ -927,6 +960,9 @@ function buildTopologyTree(
 
 window.buildTopologyTree =
     buildTopologyTree;
+
+window.topologyTreeMoveSubtree =
+    topologyTreeMoveSubtree;
 
 window.topologyTreeDiagnostics =
     topologyTreeDiagnostics;

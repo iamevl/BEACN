@@ -12,7 +12,14 @@ from beacn.management import (
     ManagementStorageError,
     ManagementValidationError,
 )
-from beacn.management.collection import CollectionError
+from beacn.management.collection import (
+    CollectionError,
+    FDBCompatibilityProbeError,
+    NetworkmapArtifactCompatibilityProbeError,
+    NetworkmapCompatibilityProbeError,
+    NetworkmapFileAccessCompatibilityProbeError,
+    NetworkmapStructureCompatibilityProbeError,
+)
 from beacn.management.connectivity import ConnectivityError, HostIdentity
 from beacn.security import (
     CredentialCryptoError,
@@ -47,11 +54,25 @@ SOURCE_UPDATE_FIELDS = frozenset(
 )
 
 
-def _error(code: str, message: str, status: int):
+def _experimental_management_guard():
+    """Keep engineering-only management routes disabled by default."""
+    if current_app.config.get("MANAGEMENT_EXPERIMENTAL_ENABLED", False):
+        return None
+    return _error(
+        "experimental_disabled",
+        "Experimental management controls are disabled.",
+        404,
+    )
+
+
+def _error(code: str, message: str, status: int, *, diagnostic: str | None = None):
+    error = {"code": code, "message": message}
+    if diagnostic is not None:
+        error["diagnostic"] = diagnostic
     return jsonify(
         {
             "ok": False,
-            "error": {"code": code, "message": message},
+            "error": error,
         }
     ), status
 
@@ -85,7 +106,29 @@ def _source_payload(repository, source) -> dict[str, object]:
         else None
     )
     payload["interface_inventory"] = repository.interface_inventory_status(source.id)
+    payload["bridge_fdb"] = repository.bridge_fdb_status(source.id)
     return payload
+
+
+def _bridge_fdb_summary(entries) -> dict[str, object]:
+    return {
+        "total_entries": len(entries),
+        "unique_mac_count": len({item.mac_address for item in entries}),
+        "interface_count": len(
+            {item.interface_name for item in entries if item.interface_name}
+        ),
+        "port_count": len(
+            {item.port_identifier for item in entries if item.port_identifier}
+        ),
+        "vlan_count": len(
+            {item.vlan_id for item in entries if item.vlan_id is not None}
+        ),
+        "entry_classes": {
+            name: sum(item.entry_class == name for item in entries)
+            for name in ("dynamic", "static", "permanent", "unknown")
+        },
+        "local_count": sum(item.is_local for item in entries),
+    }
 
 
 def _csrf_valid() -> bool:
@@ -105,6 +148,11 @@ def create_management_blueprint(
     connectivity_limiter=None,
     collection_service: Callable | None = None,
     collection_limiter=None,
+    networkmap_limiter=None,
+    networkmap_artifact_limiter=None,
+    networkmap_file_access_limiter=None,
+    networkmap_bounded_limiter=None,
+    networkmap_structure_limiter=None,
 ):
     blueprint = Blueprint("management_api", __name__)
 
@@ -154,7 +202,21 @@ def create_management_blueprint(
 
     def handle_error(exc, action=None, object_id=None):
         if action:
-            audit(action, object_id, "failure")
+            outcome = (
+                exc.diagnostic.value
+                if isinstance(
+                    exc,
+                    (
+                        FDBCompatibilityProbeError,
+                        NetworkmapCompatibilityProbeError,
+                        NetworkmapArtifactCompatibilityProbeError,
+                        NetworkmapFileAccessCompatibilityProbeError,
+                        NetworkmapStructureCompatibilityProbeError,
+                    ),
+                )
+                else "failure"
+            )
+            audit(action, object_id, outcome)
         if isinstance(exc, CredentialKeyUnavailable):
             return _error(
                 "encryption_unavailable",
@@ -170,16 +232,115 @@ def create_management_blueprint(
         if isinstance(exc, ManagementStorageError):
             return _error("conflict", str(exc), 409)
         if isinstance(exc, ConnectivityError):
-            return _error("connectivity_failed", "Connectivity test failed safely.", 503)
+            return _error(
+                "connectivity_failed", "Connectivity test failed safely.", 503
+            )
+        if isinstance(exc, FDBCompatibilityProbeError):
+            status = (
+                409
+                if exc.diagnostic.value
+                in {
+                    "configuration_invalid",
+                    "host_identity_changed",
+                    "authentication_failed",
+                }
+                else 503
+            )
+            return _error(
+                exc.diagnostic.value,
+                str(exc),
+                status,
+                diagnostic=exc.diagnostic.value,
+            )
+        if isinstance(exc, NetworkmapCompatibilityProbeError):
+            status = (
+                409
+                if exc.diagnostic.value
+                in {
+                    "configuration_invalid",
+                    "host_identity_changed",
+                    "authentication_failed",
+                }
+                else 503
+            )
+            return _error(
+                exc.diagnostic.value,
+                str(exc),
+                status,
+                diagnostic=exc.diagnostic.value,
+            )
+        if isinstance(exc, NetworkmapArtifactCompatibilityProbeError):
+            status = (
+                409
+                if exc.diagnostic.value
+                in {
+                    "configuration_invalid",
+                    "host_identity_changed",
+                    "authentication_failed",
+                }
+                else 503
+            )
+            return _error(
+                exc.diagnostic.value,
+                str(exc),
+                status,
+                diagnostic=exc.diagnostic.value,
+            )
+        if isinstance(exc, NetworkmapFileAccessCompatibilityProbeError):
+            status = (
+                409
+                if exc.diagnostic.value
+                in {
+                    "configuration_invalid",
+                    "host_identity_changed",
+                    "authentication_failed",
+                }
+                else 503
+            )
+            return _error(
+                exc.diagnostic.value,
+                str(exc),
+                status,
+                diagnostic=exc.diagnostic.value,
+            )
+        if isinstance(exc, NetworkmapStructureCompatibilityProbeError):
+            status = (
+                409
+                if exc.diagnostic.value
+                in {
+                    "configuration_invalid",
+                    "host_identity_changed",
+                    "authentication_failed",
+                }
+                else 503
+            )
+            return _error(
+                exc.diagnostic.value,
+                str(exc),
+                status,
+                diagnostic=exc.diagnostic.value,
+            )
         if isinstance(exc, CollectionError):
-            status = 409 if exc.category in {
-                "source_disabled",
-                "capability_disabled",
-                "configuration_invalid",
-                "host_identity_changed",
-                "authentication_failed",
-            } else 503
-            return _error(exc.category, str(exc), status)
+            status = (
+                409
+                if exc.category
+                in {
+                    "source_disabled",
+                    "capability_disabled",
+                    "configuration_invalid",
+                    "unsupported_adapter",
+                    "host_identity_untrusted",
+                    "host_identity_changed",
+                    "authentication_failed",
+                }
+                else 503
+            )
+            return _error(
+                exc.category,
+                str(exc),
+                status,
+                diagnostic=(exc.diagnostic.value if exc.diagnostic else None),
+            )
         current_app.logger.error(
             "management_audit action=%s outcome=internal_failure object_id=%s",
             action or "unknown",
@@ -335,7 +496,9 @@ def create_management_blueprint(
     def source_test(source_id):
         payload = _json_object()
         if payload != {}:
-            return _error("validation_failed", "Connectivity test fields are invalid.", 400)
+            return _error(
+                "validation_failed", "Connectivity test fields are invalid.", 400
+            )
         user = current_user()
         if connectivity_limiter is not None and not connectivity_limiter.allow(
             user["id"], source_id
@@ -420,7 +583,7 @@ def create_management_blueprint(
             return _error("validation_failed", "Collection fields are invalid.", 400)
         user = current_user()
         if collection_limiter is not None and not collection_limiter.allow(
-            user["id"], source_id
+            user["id"], source_id, "interface_inventory"
         ):
             audit("interface_inventory_collect", source_id, "rate_limited")
             return _error("rate_limited", "Collection rate limit exceeded.", 429)
@@ -433,5 +596,332 @@ def create_management_blueprint(
             return jsonify({"ok": True, "result": result.to_dict()})
         except Exception as exc:  # noqa: BLE001 - sanitized API boundary
             return handle_error(exc, "interface_inventory_collect", source_id)
+
+    @blueprint.get("/api/management/sources/<source_id>/bridge-fdb")
+    def bridge_fdb_get(source_id):
+        blocked = _experimental_management_guard()
+        if blocked is not None:
+            return blocked
+        if set(request.args) - {"limit", "offset"}:
+            return _error("validation_failed", "Bridge FDB query is invalid.", 400)
+        try:
+            limit = int(request.args.get("limit", 250))
+            offset = int(request.args.get("offset", 0))
+        except (TypeError, ValueError):
+            return _error("validation_failed", "Bridge FDB query is invalid.", 400)
+        if not 1 <= limit <= 500 or offset < 0:
+            return _error("validation_failed", "Bridge FDB query is invalid.", 400)
+        repository_value = repo()
+        source = repository_value.get_source(source_id)
+        if source is None:
+            return _error("not_found", "Management record was not found.", 404)
+        entries = repository_value.list_bridge_fdb(source_id)
+        return jsonify(
+            {
+                "ok": True,
+                "status": repository_value.bridge_fdb_status(source_id),
+                "summary": _bridge_fdb_summary(entries),
+                "pagination": {
+                    "limit": limit,
+                    "offset": offset,
+                    "returned": len(entries[offset : offset + limit]),
+                    "total": len(entries),
+                },
+                "entries": [
+                    item.to_dict() for item in entries[offset : offset + limit]
+                ],
+            }
+        )
+
+    @blueprint.post("/api/management/sources/<source_id>/collect/bridge-fdb")
+    def bridge_fdb_collect(source_id):
+        blocked = _experimental_management_guard()
+        if blocked is not None:
+            return blocked
+        payload = _json_object()
+        if payload != {}:
+            return _error("validation_failed", "Collection fields are invalid.", 400)
+        user = current_user()
+        if collection_limiter is not None and not collection_limiter.allow(
+            user["id"], source_id, "bridge_fdb"
+        ):
+            audit("bridge_fdb_collect", source_id, "rate_limited")
+            return _error("rate_limited", "Collection rate limit exceeded.", 429)
+        source = repo().get_source(source_id)
+        if source is None:
+            return _error("not_found", "Management record was not found.", 404)
+        try:
+            result = collection().collect_bridge_fdb(source)
+            audit("bridge_fdb_collect", source_id, result.category)
+            return jsonify({"ok": True, "result": result.to_dict()})
+        except Exception as exc:  # noqa: BLE001 - sanitized API boundary
+            return handle_error(exc, "bridge_fdb_collect", source_id)
+
+    @blueprint.post(
+        "/api/management/sources/<source_id>/probe/bridge-fdb-compatibility"
+    )
+    def bridge_fdb_compatibility_probe(source_id):
+        blocked = _experimental_management_guard()
+        if blocked is not None:
+            return blocked
+        payload = _json_object()
+        if payload != {}:
+            return _error(
+                "validation_failed",
+                "Compatibility probe fields are invalid.",
+                400,
+            )
+        user = current_user()
+        if collection_limiter is not None and not collection_limiter.allow(
+            user["id"], source_id, "bridge_fdb_compatibility"
+        ):
+            audit("bridge_fdb_compatibility_probe", source_id, "rate_limited")
+            return _error(
+                "rate_limited",
+                "Compatibility probe rate limit exceeded.",
+                429,
+            )
+        source = repo().get_source(source_id)
+        if source is None:
+            return _error("not_found", "Management record was not found.", 404)
+        try:
+            result = collection().probe_bridge_fdb_compatibility(source)
+            audit(
+                "bridge_fdb_compatibility_probe",
+                source_id,
+                result.diagnostic.value,
+            )
+            return jsonify({"ok": True, "result": result.to_dict()})
+        except Exception as exc:  # noqa: BLE001 - sanitized API boundary
+            return handle_error(exc, "bridge_fdb_compatibility_probe", source_id)
+
+    @blueprint.post(
+        "/api/management/sources/<source_id>/probe/broadcom-arl-compatibility"
+    )
+    def broadcom_arl_compatibility_probe(source_id):
+        blocked = _experimental_management_guard()
+        if blocked is not None:
+            return blocked
+        payload = _json_object()
+        if payload != {}:
+            return _error(
+                "validation_failed",
+                "Broadcom ARL compatibility probe fields are invalid.",
+                400,
+            )
+        user = current_user()
+        if collection_limiter is not None and not collection_limiter.allow(
+            user["id"], source_id, "broadcom_arl_compatibility"
+        ):
+            audit("broadcom_arl_compatibility_probe", source_id, "rate_limited")
+            return _error(
+                "rate_limited",
+                "Broadcom ARL compatibility probe rate limit exceeded.",
+                429,
+            )
+        source = repo().get_source(source_id)
+        if source is None:
+            return _error("not_found", "Management record was not found.", 404)
+        try:
+            result = collection().probe_broadcom_arl_compatibility(source)
+            audit(
+                "broadcom_arl_compatibility_probe",
+                source_id,
+                result.diagnostic.value,
+            )
+            return jsonify({"ok": True, "result": result.to_dict()})
+        except Exception as exc:  # noqa: BLE001 - sanitized API boundary
+            return handle_error(exc, "broadcom_arl_compatibility_probe", source_id)
+
+    @blueprint.post(
+        "/api/management/sources/<source_id>/probe/asus-networkmap-wired"
+    )
+    def asus_networkmap_wired_probe(source_id):
+        blocked = _experimental_management_guard()
+        if blocked is not None:
+            return blocked
+        payload = _json_object()
+        if payload != {}:
+            return _error(
+                "validation_failed",
+                "ASUS Networkmap compatibility probe fields are invalid.",
+                400,
+            )
+        user = current_user()
+        limiter = networkmap_limiter or collection_limiter
+        if limiter is not None and not limiter.allow(
+            user["id"], source_id, "asus_networkmap_wired_compatibility"
+        ):
+            audit("asus_networkmap_wired_probe", source_id, "rate_limited")
+            return _error(
+                "rate_limited",
+                "ASUS Networkmap compatibility probe rate limit exceeded.",
+                429,
+            )
+        source = repo().get_source(source_id)
+        if source is None:
+            return _error("not_found", "Management record was not found.", 404)
+        try:
+            result = collection().probe_asus_networkmap_wired(source)
+            audit("asus_networkmap_wired_probe", source_id, result.diagnostic.value)
+            return jsonify({"ok": True, "result": result.to_dict()})
+        except Exception as exc:  # noqa: BLE001 - sanitized API boundary
+            return handle_error(exc, "asus_networkmap_wired_probe", source_id)
+
+    @blueprint.post(
+        "/api/management/sources/<source_id>/probe/asus-networkmap-artifact"
+    )
+    def asus_networkmap_artifact_probe(source_id):
+        blocked = _experimental_management_guard()
+        if blocked is not None:
+            return blocked
+        payload = _json_object()
+        if payload != {}:
+            return _error(
+                "validation_failed",
+                "ASUS Networkmap artifact-check fields are invalid.",
+                400,
+            )
+        user = current_user()
+        limiter = networkmap_artifact_limiter
+        if limiter is not None and not limiter.allow(
+            user["id"], source_id, "asus_networkmap_artifact_existence"
+        ):
+            audit("asus_networkmap_artifact_probe", source_id, "rate_limited")
+            return _error(
+                "rate_limited",
+                "ASUS Networkmap artifact-check rate limit exceeded.",
+                429,
+            )
+        source = repo().get_source(source_id)
+        if source is None:
+            return _error("not_found", "Management record was not found.", 404)
+        try:
+            result = collection().probe_asus_networkmap_artifact(source)
+            audit("asus_networkmap_artifact_probe", source_id, result.diagnostic.value)
+            return jsonify({"ok": True, "result": result.to_dict()})
+        except Exception as exc:  # noqa: BLE001 - sanitized API boundary
+            return handle_error(exc, "asus_networkmap_artifact_probe", source_id)
+
+    @blueprint.post(
+        "/api/management/sources/<source_id>/probe/asus-networkmap-file-access"
+    )
+    def asus_networkmap_file_access_probe(source_id):
+        blocked = _experimental_management_guard()
+        if blocked is not None:
+            return blocked
+        payload = _json_object()
+        if payload != {}:
+            return _error(
+                "validation_failed",
+                "ASUS Networkmap file-access fields are invalid.",
+                400,
+            )
+        user = current_user()
+        limiter = networkmap_file_access_limiter
+        if limiter is not None and not limiter.allow(
+            user["id"], source_id, "asus_networkmap_file_access"
+        ):
+            audit("asus_networkmap_file_access_probe", source_id, "rate_limited")
+            return _error(
+                "rate_limited",
+                "ASUS Networkmap file-access rate limit exceeded.",
+                429,
+            )
+        source = repo().get_source(source_id)
+        if source is None:
+            return _error("not_found", "Management record was not found.", 404)
+        try:
+            result = collection().probe_asus_networkmap_file_access(source)
+            audit(
+                "asus_networkmap_file_access_probe",
+                source_id,
+                result.diagnostic.value,
+            )
+            return jsonify({"ok": True, "result": result.to_dict()})
+        except Exception as exc:  # noqa: BLE001 - sanitized API boundary
+            return handle_error(exc, "asus_networkmap_file_access_probe", source_id)
+
+    @blueprint.post(
+        "/api/management/sources/<source_id>/probe/asus-networkmap-wired-bounded"
+    )
+    def asus_networkmap_wired_bounded_probe(source_id):
+        blocked = _experimental_management_guard()
+        if blocked is not None:
+            return blocked
+        payload = _json_object()
+        if payload != {}:
+            return _error(
+                "validation_failed",
+                "ASUS Networkmap format probe fields are invalid.",
+                400,
+            )
+        user = current_user()
+        limiter = networkmap_bounded_limiter
+        if limiter is not None and not limiter.allow(
+            user["id"], source_id, "asus_networkmap_wired_bounded"
+        ):
+            audit("asus_networkmap_wired_bounded_probe", source_id, "rate_limited")
+            return _error(
+                "rate_limited",
+                "ASUS Networkmap format probe rate limit exceeded.",
+                429,
+            )
+        source = repo().get_source(source_id)
+        if source is None:
+            return _error("not_found", "Management record was not found.", 404)
+        try:
+            result = collection().probe_asus_networkmap_wired_bounded(source)
+            audit(
+                "asus_networkmap_wired_bounded_probe",
+                source_id,
+                result.diagnostic.value,
+            )
+            return jsonify({"ok": True, "result": result.to_dict()})
+        except Exception as exc:  # noqa: BLE001 - sanitized API boundary
+            return handle_error(
+                exc, "asus_networkmap_wired_bounded_probe", source_id
+            )
+
+    @blueprint.post(
+        "/api/management/sources/<source_id>/probe/asus-networkmap-wired-structure"
+    )
+    def asus_networkmap_wired_structure_probe(source_id):
+        blocked = _experimental_management_guard()
+        if blocked is not None:
+            return blocked
+        payload = _json_object()
+        if payload != {}:
+            return _error(
+                "validation_failed",
+                "ASUS Networkmap structure probe fields are invalid.",
+                400,
+            )
+        user = current_user()
+        limiter = networkmap_structure_limiter
+        if limiter is not None and not limiter.allow(
+            user["id"], source_id, "asus_networkmap_wired_structure"
+        ):
+            audit("asus_networkmap_wired_structure_probe", source_id, "rate_limited")
+            return _error(
+                "rate_limited",
+                "ASUS Networkmap structure probe rate limit exceeded.",
+                429,
+            )
+        source = repo().get_source(source_id)
+        if source is None:
+            return _error("not_found", "Management record was not found.", 404)
+        try:
+            result = collection().probe_asus_networkmap_wired_structure(source)
+            audit(
+                "asus_networkmap_wired_structure_probe",
+                source_id,
+                result.diagnostic.value,
+            )
+            return jsonify({"ok": True, "result": result.to_dict()})
+        except Exception as exc:  # noqa: BLE001 - sanitized API boundary
+            return handle_error(
+                exc, "asus_networkmap_wired_structure_probe", source_id
+            )
 
     return blueprint

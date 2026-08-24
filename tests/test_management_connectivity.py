@@ -561,8 +561,8 @@ def test_management_ui_preserves_disabled_defaults_and_does_not_test_after_trust
     template = Path("console/templates/settings.html").read_text()
 
     assert '<input name="enabled" type="checkbox">' in template
-    assert template.count('name="capability"') == 4
-    assert "Supported does not mean enabled." in template
+    assert template.count('name="capability"') == 1
+    assert "Select only product capabilities intentionally approved" in template
     trust_block = script.split("const trust = actionButton", 1)[1].split(
         "reviewActions.append", 1
     )[0]

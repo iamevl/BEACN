@@ -372,15 +372,11 @@
         <div>
           <h2>Network topology</h2>
           <p class="muted">
-            An inferred view based on device roles and discovered identity.
+            Authoritative network structure from configured relationships.
           </p>
         </div>
 
         <div class="topology-header-badges">
-          <span class="badge topology-inferred-badge">
-            Inferred topology
-          </span>
-
           <span
             class="badge"
             id="topologyDeviceCount"
@@ -390,38 +386,22 @@
         </div>
       </div>
 
-      <div class="topology-edit-hint">
-        <span aria-hidden="true">ⓘ</span>
-
-        <span>
-          Connections are inferred unless manually assigned using
-          <strong>Edit identity</strong>.
-        </span>
-
-      </div>
-
       <div
         class="topology-stage"
         id="topologyStage"
         aria-live="polite"
       >
-        Building topology…
+        Loading network path…
       </div>
 
-      <div class="topology-legend">
-        <span>
-          <i class="topology-status-dot online"></i>
-          Online
+      <div class="topology-dashboard-footer">
+        <span class="muted" id="topologyPlacementSummary">
+          Loading placement summary…
         </span>
 
-        <span>
-          <i class="topology-status-dot offline"></i>
-          Offline
-        </span>
-
-        <span>
-          Select any node to open its device details.
-        </span>
+        <a class="button-link" href="{{ url_for('topology_page') }}">
+          View topology →
+        </a>
       </div>
     </section>
 
@@ -504,7 +484,7 @@
 
             <select id="identityConnectionMethod">
               <option value="automatic">
-                Automatic inference
+                No authoritative parent
               </option>
 
               <option value="wired">
@@ -556,8 +536,8 @@
         </div>
 
         <p class="identity-connection-help">
-          Automatic connections are inferred. Wired or wireless
-          assignments are retained and override topology inference.
+          Devices without a saved parent remain Unplaced. Wired or wireless
+          assignments are authoritative.
         </p>
 
         <div class="identity-editor-actions">
@@ -799,6 +779,7 @@
   <script src="{{ url_for('static', filename='js/topology-tree.js') }}?v={{ app_version }}"></script>
   <script src="{{ url_for('static', filename='js/topology.js') }}?v={{ app_version }}"></script>
   <script src="{{ url_for('static', filename='js/topology-view-model.js') }}?v={{ app_version }}"></script>
+  <script src="{{ url_for('static', filename='js/dashboard-topology.js') }}?v={{ app_version }}"></script>
   <script src="{{ url_for('static', filename='js/docker.js') }}?v={{ app_version }}"></script>
   <script src="{{ url_for('static', filename='js/health.js') }}?v={{ app_version }}"></script>
   <script src="{{ url_for('static', filename='js/network.js') }}?v={{ app_version }}"></script>

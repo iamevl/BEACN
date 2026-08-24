@@ -16,6 +16,15 @@ GET /api/management/csrf
 Tokens in query strings or request bodies are not accepted. Logging out or
 invalidating the administrator session makes its token unusable.
 
+## Experimental adapter controls
+
+Bridge FDB, Broadcom ARL, and ASUS Networkmap collection and compatibility
+routes are retained for engineering and future adapter work. They are disabled
+by default with `BEACN_ENABLE_EXPERIMENTAL_MANAGEMENT=false` and are not
+rendered by the normal Management Sources UI. Their implementations, tests,
+and historical schema remain available for a separately approved engineering
+profile. Experimental results are not topology evidence.
+
 The built-in Werkzeug access logger redacts values for security-sensitive
 query parameter names on management API paths. This is a log-only safeguard:
 Flask still receives the original request target, and query-string tokens

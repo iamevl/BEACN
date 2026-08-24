@@ -13,6 +13,14 @@ const VIEW_SOURCE = fs.readFileSync(
     "console/static/js/topology-view-model.js",
     "utf8"
 );
+const DEVICE_SOURCE = fs.readFileSync(
+    "console/static/js/devices.js",
+    "utf8"
+);
+const PROFILE_SOURCE = fs.readFileSync(
+    "console/static/js/device-profile.js",
+    "utf8"
+);
 
 function device(number, deviceType, extra = {}) {
     const ip = `192.0.2.${number}`;
@@ -184,6 +192,44 @@ test("manual device to infrastructure uses canonical metadata directly", () => {
     assert.equal(node.relationship.locked, false);
     assert.equal(node.relationship.reason, "server_selected_reason");
     assert.equal(node.relationship.resolution_status, "resolved");
+});
+
+test("device refresh feeds the legacy tree its rich relationship contract", () => {
+    assert.match(
+        DEVICE_SOURCE,
+        /fetch\(\s*['"]\/api\/relationships['"]/
+    );
+    assert.match(
+        DEVICE_SOURCE,
+        /Array\.isArray\(payload\.unresolved_relationships\)/
+    );
+    assert.doesNotMatch(
+        DEVICE_SOURCE,
+        /fetch\(\s*['"]\/api\/topology['"]/
+    );
+});
+
+test("device Network Profile renders a rich manual relationship", () => {
+    const endpoint = device(10, "nas");
+    const parent = infrastructure("switch", "switch");
+    const context = environment(
+        [endpoint],
+        [parent],
+        payload([relationship(endpoint, parent, "wired")])
+    );
+    context.esc = value => String(value);
+    context.deviceTypeDetails = () => ({icon: "•", colour: "#000000"});
+    context.devices = [endpoint];
+    context.infrastructure = [parent];
+    vm.runInContext(PROFILE_SOURCE, context);
+
+    const html = context.deviceRelationshipInspector(endpoint);
+    assert.match(html, /Example switch/);
+    assert.match(html, /Wired/);
+    assert.match(html, /100%/);
+    assert.match(html, /Manual/);
+    assert.match(html, /192\.0\.2\.10/);
+    assert.doesNotMatch(html, /Root \/ unassigned/);
 });
 
 test("direct wired, direct wireless and WAP clients remain presentation branches", () => {

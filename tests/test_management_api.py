@@ -64,6 +64,7 @@ def management_app(auth_app_fixture, monkeypatch):  # noqa: F811
         )
     auth_app_fixture.config["MANAGEMENT_TEST_DEVICE_ID"] = device_id
     auth_app_fixture.config["MANAGEMENT_TEST_INFRASTRUCTURE_ID"] = infrastructure_id
+    auth_app_fixture.config["MANAGEMENT_EXPERIMENTAL_ENABLED"] = True
     return auth_app_fixture
 
 
@@ -608,6 +609,21 @@ def test_source_patch_capabilities_and_ssh_trust_lifecycle(management_app):
         "interface_inventory": False,
     }
 
+    product_edit = mutation(
+        client,
+        "PATCH",
+        f"/api/management/sources/{source['id']}",
+        token=token,
+        payload={
+            "enabled": True,
+            "capabilities": {"interface_inventory": True},
+        },
+    ).get_json()["source"]
+    assert product_edit["capabilities"] == {
+        "bridge_fdb": True,
+        "interface_inventory": True,
+    }
+
     address = mutation(
         client,
         "PATCH",
@@ -629,6 +645,19 @@ def test_source_patch_capabilities_and_ssh_trust_lifecycle(management_app):
         payload={"management_port": 9443},
     ).get_json()["source"]
     assert port["ssh_trusted"] is False
+
+
+def test_experimental_management_routes_are_disabled_by_default(
+    management_app, monkeypatch
+):
+    client = authenticated_client(management_app)
+    monkeypatch.setitem(management_app.config, "MANAGEMENT_EXPERIMENTAL_ENABLED", False)
+
+    response = client.get(
+        "/api/management/sources/synthetic/bridge-fdb"
+    )
+    assert response.status_code == 404
+    assert response.get_json()["error"]["code"] == "experimental_disabled"
 
 
 def test_source_delete_cascades_capabilities_but_not_credential(management_app):

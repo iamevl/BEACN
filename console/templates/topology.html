@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Topology · {{ app_name }}</title>
+  {% include '_theme_bootstrap.html' %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='branding/css/beacn-tokens.css') }}?v={{ app_version }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}?v={{ app_version }}">
+</head>
+<body>
+  <main class="topology-page">
+    <header class="topology-page-header">
+      <div>
+        <a class="settings-back-link" href="{{ url_for('index') }}">← Dashboard</a>
+        <h1>Topology</h1>
+        <p class="muted">The configured network hierarchy and current device placement.</p>
+      </div>
+      <nav class="topology-page-nav" aria-label="Topology navigation">
+        <a class="active" href="{{ url_for('topology_page') }}">Topology</a>
+        <a href="{{ url_for('index') }}#relationshipIntelligenceCard">Relationships</a>
+        <a href="{{ url_for('settings_page') }}">Settings</a>
+      </nav>
+    </header>
+
+    <section class="topology-page-toolbar card">
+      <div>
+        <strong id="topologyPageSummary">Loading topology…</strong>
+        <span class="muted">Manual relationships determine placement.</span>
+      </div>
+      <button type="button" id="topologyRefresh">Refresh</button>
+    </section>
+
+    <nav class="topology-view-tabs" aria-label="Topology views">
+      <button type="button" class="active" data-topology-view="map">Map</button>
+      <button type="button" data-topology-view="relationships">Relationships</button>
+      <button type="button" data-topology-view="unplaced">Unplaced <span id="topologyUnplacedCount">0</span></button>
+    </nav>
+
+    <section class="topology-page-view" data-topology-panel="map">
+      <div class="card topology-path-card">
+        <div class="topology-page-section-heading">
+          <div><h2>Network path</h2><p class="muted">A compact view of the configured upstream path.</p></div>
+        </div>
+        <div id="topologyPagePath"></div>
+      </div>
+      <div class="card">
+        <div class="topology-page-section-heading">
+          <div><h2>Topology map</h2><p class="muted">Every configured relationship is shown at its actual hierarchy level.</p></div>
+        </div>
+        <div id="topologyMap" class="topology-map-tree">Loading topology map…</div>
+      </div>
+    </section>
+
+    <section class="topology-page-view" data-topology-panel="relationships" hidden>
+      <div class="card">
+        <div class="topology-page-section-heading">
+          <div><h2>Relationships</h2><p class="muted">Authoritative parent and transport assignments.</p></div>
+        </div>
+        <div id="topologyRelationships" class="topology-relationships-table">Loading relationships…</div>
+      </div>
+    </section>
+
+    <section class="topology-page-view" data-topology-panel="unplaced" hidden>
+      <div class="card">
+        <div class="topology-page-section-heading">
+          <div><h2>Unplaced devices</h2><p class="muted">Devices without an authoritative parent remain here until assigned.</p></div>
+        </div>
+        <div id="topologyUnplaced" class="topology-unplaced-grid">Loading unplaced devices…</div>
+      </div>
+    </section>
+  </main>
+  <script src="{{ url_for('static', filename='js/core.js') }}?v={{ app_version }}"></script>
+  <script src="{{ url_for('static', filename='js/topology-page.js') }}?v={{ app_version }}"></script>
+</body>
+</html>

@@ -52,11 +52,18 @@ class ConnectivityRateLimiter:
         self._limit = limit
         self._window = window_seconds
         self._clock = clock
-        self._attempts: dict[tuple[int, str], list[float]] = {}
+        self._attempts: dict[tuple[object, ...], list[float]] = {}
         self._lock = Lock()
 
-    def allow(self, administrator_id: int, source_id: str) -> bool:
+    def allow(
+        self,
+        administrator_id: int,
+        source_id: str,
+        scope: str | None = None,
+    ) -> bool:
         key = (int(administrator_id), str(source_id))
+        if scope is not None:
+            key += (str(scope),)
         now = self._clock()
         with self._lock:
             recent = [

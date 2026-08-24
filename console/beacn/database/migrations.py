@@ -166,9 +166,82 @@ def _management_interface_inventory(conn: sqlite3.Connection) -> None:
     """)
 
 
+def _management_bridge_fdb(conn: sqlite3.Connection) -> None:
+    conn.execute("""
+        CREATE TABLE management_bridge_fdb (
+            id TEXT PRIMARY KEY,
+            source_id TEXT NOT NULL,
+            participant_kind TEXT NOT NULL CHECK (
+                participant_kind IN ('device', 'infrastructure_object')
+            ),
+            participant_id TEXT NOT NULL,
+            mac_address TEXT NOT NULL CHECK (
+                length(mac_address) = 17
+                AND mac_address = lower(mac_address)
+                AND mac_address GLOB
+                    '[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:'
+                    || '[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]'
+            ),
+            bridge_identifier TEXT,
+            interface_name TEXT,
+            port_identifier TEXT,
+            port_number INTEGER CHECK (port_number IS NULL OR port_number >= 0),
+            vlan_id INTEGER CHECK (vlan_id IS NULL OR vlan_id BETWEEN 1 AND 4094),
+            entry_class TEXT NOT NULL CHECK (
+                entry_class IN ('dynamic', 'static', 'permanent', 'unknown')
+            ),
+            is_local INTEGER NOT NULL CHECK (is_local IN (0, 1)),
+            is_self INTEGER NOT NULL CHECK (is_self IN (0, 1)),
+            is_router INTEGER NOT NULL CHECK (is_router IN (0, 1)),
+            is_offloaded INTEGER NOT NULL CHECK (is_offloaded IN (0, 1)),
+            is_external_learn INTEGER NOT NULL CHECK (
+                is_external_learn IN (0, 1)
+            ),
+            destination_class TEXT NOT NULL CHECK (
+                destination_class IN ('unicast', 'multicast', 'broadcast')
+            ),
+            interface_inventory_id TEXT,
+            observed_at TEXT NOT NULL,
+            snapshot_id TEXT NOT NULL,
+            adapter_type TEXT NOT NULL,
+            provenance TEXT NOT NULL,
+            canonical_identity TEXT NOT NULL,
+            CHECK (
+                interface_name IS NOT NULL
+                OR port_identifier IS NOT NULL
+                OR bridge_identifier IS NOT NULL
+            ),
+            UNIQUE(source_id, canonical_identity),
+            FOREIGN KEY(source_id)
+                REFERENCES management_sources(id)
+                ON DELETE CASCADE,
+            FOREIGN KEY(interface_inventory_id)
+                REFERENCES management_interface_inventory(id)
+                ON DELETE SET NULL
+        )
+    """)
+    conn.execute("""
+        CREATE INDEX idx_management_bridge_fdb_participant
+        ON management_bridge_fdb(participant_kind, participant_id)
+    """)
+    conn.execute("""
+        CREATE INDEX idx_management_bridge_fdb_source_snapshot
+        ON management_bridge_fdb(source_id, snapshot_id)
+    """)
+    conn.execute("""
+        CREATE INDEX idx_management_bridge_fdb_source_mac
+        ON management_bridge_fdb(source_id, mac_address)
+    """)
+    conn.execute("""
+        CREATE INDEX idx_management_bridge_fdb_interface_inventory
+        ON management_bridge_fdb(interface_inventory_id)
+    """)
+
+
 DEFAULT_MIGRATIONS = (
     Migration("20260813_01_management_foundation", _management_foundation),
     Migration("20260814_01_management_interface_inventory", _management_interface_inventory),
+    Migration("20260814_02_management_bridge_fdb", _management_bridge_fdb),
 )
 
 

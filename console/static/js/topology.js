@@ -1175,6 +1175,9 @@ function refreshTopology() {
         );
 
     if (!stage) {
+        if (typeof refreshDashboardTopology === 'function') {
+            refreshDashboardTopology();
+        }
         return;
     }
 

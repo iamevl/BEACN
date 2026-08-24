@@ -11,6 +11,11 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from uuid import uuid4
 
+from beacn.management.fdb import (
+    FDBDiagnostic,
+    FDBParseError,
+    validate_normalized_fdb_entry,
+)
 from beacn.security import CredentialCipher
 
 CAPABILITIES = frozenset(
@@ -111,6 +116,36 @@ class ManagementInterface:
         value = asdict(self)
         value["addresses"] = list(self.addresses)
         return value
+
+
+@dataclass(frozen=True, slots=True)
+class ManagementBridgeFDBEntry:
+    id: str
+    source_id: str
+    participant_kind: str
+    participant_id: str
+    mac_address: str
+    bridge_identifier: str | None
+    interface_name: str | None
+    port_identifier: str | None
+    port_number: int | None
+    vlan_id: int | None
+    entry_class: str
+    is_local: bool
+    is_self: bool
+    is_router: bool
+    is_offloaded: bool
+    is_external_learn: bool
+    destination_class: str
+    interface_inventory_id: str | None
+    observed_at: str
+    snapshot_id: str
+    adapter_type: str
+    provenance: str
+    canonical_identity: str
+
+    def to_dict(self) -> dict[str, object]:
+        return asdict(self)
 
 
 def _utc_now() -> str:
@@ -772,12 +807,20 @@ class ManagementRepository:
                         provenance = excluded.provenance
                     """,
                     (
-                        interface_id, source.id, source.participant_kind,
-                        source.participant_id, item.interface_name,
-                        item.interface_index, item.mac_address, item.admin_state,
-                        item.operational_state, item.mtu,
+                        interface_id,
+                        source.id,
+                        source.participant_kind,
+                        source.participant_id,
+                        item.interface_name,
+                        item.interface_index,
+                        item.mac_address,
+                        item.admin_state,
+                        item.operational_state,
+                        item.mtu,
                         json.dumps(list(item.addresses), separators=(",", ":")),
-                        item.interface_kind, collected_at, source.adapter_type,
+                        item.interface_kind,
+                        collected_at,
+                        source.adapter_type,
                         item.provenance,
                     ),
                 )
@@ -811,3 +854,222 @@ class ManagementRepository:
                 (source.id, len(interfaces), collected_at, now),
             )
         return self.list_interface_inventory(source.id)
+
+    @staticmethod
+    def _bridge_fdb_entry(row: sqlite3.Row) -> ManagementBridgeFDBEntry:
+        return ManagementBridgeFDBEntry(
+            id=row["id"],
+            source_id=row["source_id"],
+            participant_kind=row["participant_kind"],
+            participant_id=row["participant_id"],
+            mac_address=row["mac_address"],
+            bridge_identifier=row["bridge_identifier"],
+            interface_name=row["interface_name"],
+            port_identifier=row["port_identifier"],
+            port_number=row["port_number"],
+            vlan_id=row["vlan_id"],
+            entry_class=row["entry_class"],
+            is_local=bool(row["is_local"]),
+            is_self=bool(row["is_self"]),
+            is_router=bool(row["is_router"]),
+            is_offloaded=bool(row["is_offloaded"]),
+            is_external_learn=bool(row["is_external_learn"]),
+            destination_class=row["destination_class"],
+            interface_inventory_id=row["interface_inventory_id"],
+            observed_at=row["observed_at"],
+            snapshot_id=row["snapshot_id"],
+            adapter_type=row["adapter_type"],
+            provenance=row["provenance"],
+            canonical_identity=row["canonical_identity"],
+        )
+
+    def list_bridge_fdb(self, source_id: str) -> list[ManagementBridgeFDBEntry]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM management_bridge_fdb
+                WHERE source_id = ?
+                ORDER BY mac_address, canonical_identity
+                """,
+                (source_id,),
+            ).fetchall()
+        return [self._bridge_fdb_entry(row) for row in rows]
+
+    def bridge_fdb_status(self, source_id: str) -> dict[str, object] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT status, item_count, collected_at, error_category
+                FROM management_collection_status
+                WHERE source_id = ? AND capability = 'bridge_fdb'
+                """,
+                (source_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        status = dict(row)
+        status["diagnostic"] = status["error_category"]
+        return status
+
+    def replace_bridge_fdb(
+        self,
+        source: ManagementSource,
+        entries,
+        *,
+        observed_at: str,
+    ) -> list[ManagementBridgeFDBEntry]:
+        """Atomically replace a complete normalized FDB snapshot for one source."""
+        entries = tuple(entries)
+        try:
+            for item in entries:
+                validate_normalized_fdb_entry(item)
+        except FDBParseError as exc:
+            raise ManagementValidationError("Bridge FDB entries are invalid.") from exc
+        identities = [item.canonical_identity for item in entries]
+        if len(identities) != len(set(identities)):
+            raise ManagementValidationError("Bridge FDB contains duplicates.")
+
+        snapshot_id = str(uuid4())
+        now = _utc_now()
+        with self._connect() as conn:
+            source_exists = conn.execute(
+                "SELECT 1 FROM management_sources WHERE id = ?", (source.id,)
+            ).fetchone()
+            if source_exists is None:
+                raise ManagementNotFoundError("Management source was not found.")
+            existing = {
+                row["canonical_identity"]: row["id"]
+                for row in conn.execute(
+                    """
+                    SELECT id, canonical_identity FROM management_bridge_fdb
+                    WHERE source_id = ?
+                    """,
+                    (source.id,),
+                ).fetchall()
+            }
+            interface_ids = {
+                row["interface_name"]: row["id"]
+                for row in conn.execute(
+                    """
+                    SELECT id, interface_name FROM management_interface_inventory
+                    WHERE source_id = ?
+                    """,
+                    (source.id,),
+                ).fetchall()
+            }
+            for item in entries:
+                entry_id = existing.get(item.canonical_identity, str(uuid4()))
+                interface_inventory_id = interface_ids.get(item.interface_name)
+                conn.execute(
+                    """
+                    INSERT INTO management_bridge_fdb (
+                        id, source_id, participant_kind, participant_id,
+                        mac_address, bridge_identifier, interface_name,
+                        port_identifier, port_number, vlan_id, entry_class,
+                        is_local, is_self, is_router, is_offloaded,
+                        is_external_learn, destination_class,
+                        interface_inventory_id, observed_at, snapshot_id,
+                        adapter_type, provenance, canonical_identity
+                    ) VALUES (
+                        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                        ?, ?, ?, ?, ?, ?
+                    )
+                    ON CONFLICT(source_id, canonical_identity) DO UPDATE SET
+                        participant_kind = excluded.participant_kind,
+                        participant_id = excluded.participant_id,
+                        entry_class = excluded.entry_class,
+                        is_router = excluded.is_router,
+                        is_offloaded = excluded.is_offloaded,
+                        is_external_learn = excluded.is_external_learn,
+                        destination_class = excluded.destination_class,
+                        interface_inventory_id = excluded.interface_inventory_id,
+                        observed_at = excluded.observed_at,
+                        snapshot_id = excluded.snapshot_id,
+                        adapter_type = excluded.adapter_type,
+                        provenance = excluded.provenance
+                    """,
+                    (
+                        entry_id,
+                        source.id,
+                        source.participant_kind,
+                        source.participant_id,
+                        item.mac_address,
+                        item.bridge_identifier,
+                        item.interface_name,
+                        item.port_identifier,
+                        item.port_number,
+                        item.vlan_id,
+                        item.entry_class,
+                        int(item.is_local),
+                        int(item.is_self),
+                        int(item.is_router),
+                        int(item.is_offloaded),
+                        int(item.is_external_learn),
+                        item.destination_class,
+                        interface_inventory_id,
+                        observed_at,
+                        snapshot_id,
+                        source.adapter_type,
+                        item.provenance,
+                        item.canonical_identity,
+                    ),
+                )
+            if identities:
+                placeholders = ",".join("?" for _ in identities)
+                conn.execute(
+                    f"""
+                    DELETE FROM management_bridge_fdb
+                    WHERE source_id = ?
+                    AND canonical_identity NOT IN ({placeholders})
+                    """,
+                    (source.id, *identities),
+                )
+            else:
+                conn.execute(
+                    "DELETE FROM management_bridge_fdb WHERE source_id = ?",
+                    (source.id,),
+                )
+            conn.execute(
+                """
+                INSERT INTO management_collection_status (
+                    source_id, capability, status, item_count, collected_at,
+                    error_category, updated_at
+                ) VALUES (?, 'bridge_fdb', 'success', ?, ?, NULL, ?)
+                ON CONFLICT(source_id, capability) DO UPDATE SET
+                    status = excluded.status,
+                    item_count = excluded.item_count,
+                    collected_at = excluded.collected_at,
+                    error_category = NULL,
+                    updated_at = excluded.updated_at
+                """,
+                (source.id, len(entries), observed_at, now),
+            )
+        return self.list_bridge_fdb(source.id)
+
+    def record_bridge_fdb_failure(
+        self,
+        source_id: str,
+        *,
+        diagnostic: FDBDiagnostic,
+        observed_at: str,
+    ) -> None:
+        """Record only a bounded failure category; retain the successful snapshot."""
+        if not isinstance(diagnostic, FDBDiagnostic):
+            raise ManagementValidationError("Bridge FDB diagnostic is invalid.")
+        now = _utc_now()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO management_collection_status (
+                    source_id, capability, status, item_count, collected_at,
+                    error_category, updated_at
+                ) VALUES (?, 'bridge_fdb', 'failed', 0, ?, ?, ?)
+                ON CONFLICT(source_id, capability) DO UPDATE SET
+                    status = excluded.status,
+                    item_count = 0,
+                    collected_at = excluded.collected_at,
+                    error_category = excluded.error_category,
+                    updated_at = excluded.updated_at
+                """,
+                (source_id, observed_at, diagnostic.value, now),
+            )

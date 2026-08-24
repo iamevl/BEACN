@@ -2,6 +2,7 @@
 
 from .repository import (
     CAPABILITIES,
+    ManagementBridgeFDBEntry,
     ManagementCredential,
     ManagementInterface,
     ManagementNotFoundError,
@@ -13,6 +14,7 @@ from .repository import (
 
 __all__ = [
     "CAPABILITIES",
+    "ManagementBridgeFDBEntry",
     "ManagementCredential",
     "ManagementInterface",
     "ManagementNotFoundError",

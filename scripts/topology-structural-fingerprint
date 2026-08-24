@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Print BEACN's canonical structural topology fingerprint read-only."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sqlite3
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "console"))
+
+from beacn.relationships.evaluation import evaluate_relationships
+from beacn.relationships.fingerprint import (
+    TOPOLOGY_STRUCTURE_SCHEMA,
+    topology_structure_fingerprint,
+)
+
+
+def relationship_context(database: Path) -> dict[str, list[dict[str, object]]]:
+    connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
+    connection.row_factory = sqlite3.Row
+    try:
+        devices = [
+            dict(row)
+            for row in connection.execute(
+                """
+                SELECT id, ip, hostname, display_name, mac, vendor, is_online,
+                       agent_available, device_type, device_type_source,
+                       connection_method, connection_parent_ip,
+                       connection_parent_ref, connection_source,
+                       management_url, notes
+                FROM devices
+                ORDER BY ip
+                """
+            )
+        ]
+        infrastructure = []
+        for row in connection.execute(
+            "SELECT * FROM infrastructure_objects ORDER BY name COLLATE NOCASE"
+        ):
+            item = dict(row)
+            raw_interfaces = item.pop("interfaces_json", None)
+            try:
+                item["interfaces"] = (
+                    json.loads(raw_interfaces) if raw_interfaces else []
+                )
+            except json.JSONDecodeError:
+                item["interfaces"] = []
+            item["managed"] = None if item["managed"] is None else bool(item["managed"])
+            item["object_kind"] = "infrastructure"
+            item["ref"] = f"infra:{item['id']}"
+            infrastructure.append(item)
+    finally:
+        connection.close()
+    return {"devices": devices, "infrastructure": infrastructure}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Compute the versioned canonical BEACN topology fingerprint."
+    )
+    parser.add_argument(
+        "--database",
+        type=Path,
+        default=ROOT / "data" / "beacn.db",
+        help="SQLite database to open read-only (default: data/beacn.db)",
+    )
+    args = parser.parse_args()
+    context = relationship_context(args.database.resolve())
+    manager, relationships = evaluate_relationships(context)
+    resolved = {item.subject_ref for item in relationships}
+    device_refs = {
+        f"device:{str(item.get('ip') or '').strip()}"
+        for item in context["devices"]
+        if str(item.get("ip") or "").strip()
+    }
+    unresolved = sorted(device_refs - resolved)
+    print(f"schema={TOPOLOGY_STRUCTURE_SCHEMA}")
+    print(f"fingerprint={topology_structure_fingerprint(relationships, unresolved)}")
+    print(f"relationships={len(relationships)}")
+    print(f"unresolved={len(unresolved)}")
+    print(f"diagnostics={len(manager.diagnostics)}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

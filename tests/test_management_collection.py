@@ -388,7 +388,9 @@ def test_inventory_persistence_is_idempotent_and_removes_stale(
     assert len(second) == 1
     assert second[0].id == next(item.id for item in first if item.interface_name == "eth0")
     assert second[0].mtu == 1500
-    assert repository.interface_inventory_status(source.id)["item_count"] == 1
+    status = repository.interface_inventory_status(source.id)
+    assert status["item_count"] == 1
+    assert "diagnostic" not in status
 
 
 def test_inventory_refresh_rolls_back_and_retains_snapshot_on_write_failure(
@@ -518,6 +520,8 @@ def test_management_ui_exposes_only_semantic_explicit_collection():
     assert "Collect interface inventory" in script
     assert "item.capabilities.interface_inventory" in script
     assert "/collect/interface-inventory" in script
+    assert "card.append(fdbCapability)" not in script
+    assert "card.append(panel)" not in script
     assert "ip -o" not in script
     assert "exec_command" not in script
     assert script.count("/collect/interface-inventory") == 1
