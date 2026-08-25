@@ -13,9 +13,18 @@ const BOOTSTRAP_TEMPLATE = fs.readFileSync(
   path.join(ROOT, 'console/templates/_theme_bootstrap.html'),
   'utf8'
 );
+const SCRIPT_OPEN = '<script>';
+const SCRIPT_CLOSE = '</script>';
+const SCRIPT_START = BOOTSTRAP_TEMPLATE.indexOf(SCRIPT_OPEN);
+const SCRIPT_END = BOOTSTRAP_TEMPLATE.lastIndexOf(SCRIPT_CLOSE);
+assert.notEqual(SCRIPT_START, -1, 'theme bootstrap script opening is missing');
+assert.ok(
+  SCRIPT_END > SCRIPT_START,
+  'theme bootstrap script closing is missing or out of order'
+);
 const BOOTSTRAP_SOURCE = BOOTSTRAP_TEMPLATE
-  .replace(/^<script>\s*/, '')
-  .replace(/\s*<\/script>\s*$/, '');
+  .slice(SCRIPT_START + SCRIPT_OPEN.length, SCRIPT_END)
+  .trim();
 
 function environment({
   stored = null,

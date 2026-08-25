@@ -1020,9 +1020,7 @@ def test_api_exposes_only_closed_sanitized_fdb_diagnostic(
     assert response.get_json()["error"] == {
         "code": "command_failed",
         "diagnostic": "fallback_nonzero",
-        "message": (
-            "Bridge FDB JSON mode was unsupported; fallback was attempted and failed."
-        ),
+        "message": "Management collection failed safely.",
     }
     text = response.get_data(as_text=True)
     assert "stdout" not in text and "stderr" not in text and "credential" not in text
@@ -1119,7 +1117,7 @@ def test_probe_api_failure_is_closed_and_cannot_expose_remote_content(
         def probe_bridge_fdb_compatibility(self, _source):
             raise FDBCompatibilityProbeError(
                 FDBCompatibilityDiagnostic.PLAIN_NONZERO,
-                "Plain Bridge FDB compatibility could not be established.",
+                "synthetic remote exception marker",
             )
 
     monkeypatch.setattr(beacn_app, "ManagementCollectionService", FailingProbeService)
@@ -1132,7 +1130,13 @@ def test_probe_api_failure_is_closed_and_cannot_expose_remote_content(
         "message": "Plain Bridge FDB compatibility could not be established.",
     }
     text = response.get_data(as_text=True) + caplog.text
-    for forbidden in ("stdout", "stderr", "credential", "bridge fdb show"):
+    for forbidden in (
+        "stdout",
+        "stderr",
+        "credential",
+        "bridge fdb show",
+        "synthetic remote exception marker",
+    ):
         assert forbidden not in text
 
 

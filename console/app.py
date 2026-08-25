@@ -131,6 +131,18 @@ from beacn.common import (
     utc_now,
 )
 
+
+def _topology_log_transport(value):
+    normalized = str(value or "").strip().lower()
+    return normalized if normalized in {
+        "automatic",
+        "wired",
+        "wireless",
+        "virtual",
+        "unknown",
+    } else "invalid"
+
+
 def _load_or_create_secret_key():
     """
     Persist the Flask signing key under DATA_DIR so sessions
@@ -3050,7 +3062,16 @@ def infrastructure_create():
                 )
             except TopologyValidationError as exc:
                 conn.rollback()
-                return jsonify({"ok": False, "error": str(exc)}), 400
+                app.logger.warning(
+                    "topology_validation_failed endpoint=infrastructure_create "
+                    "transport=%s reason_type=%s",
+                    _topology_log_transport(connection_method),
+                    type(exc).__name__,
+                )
+                return jsonify({
+                    "ok": False,
+                    "error": "Invalid topology relationship.",
+                }), 400
 
             conn.execute("""
                 INSERT INTO infrastructure_objects (
@@ -3208,7 +3229,16 @@ def infrastructure_update(object_id):
                 )
             except TopologyValidationError as exc:
                 conn.rollback()
-                return jsonify({"ok": False, "error": str(exc)}), 400
+                app.logger.warning(
+                    "topology_validation_failed endpoint=infrastructure_update "
+                    "transport=%s reason_type=%s",
+                    _topology_log_transport(current["connection_method"]),
+                    type(exc).__name__,
+                )
+                return jsonify({
+                    "ok": False,
+                    "error": "Invalid topology relationship.",
+                }), 400
 
             conn.execute("""
                 UPDATE infrastructure_objects
@@ -3499,7 +3529,16 @@ def update_device_identity(target):
                 )
             except TopologyValidationError as exc:
                 conn.rollback()
-                return jsonify({"ok": False, "error": str(exc)}), 400
+                app.logger.warning(
+                    "topology_validation_failed endpoint=device_identity "
+                    "transport=%s reason_type=%s",
+                    _topology_log_transport(connection_method),
+                    type(exc).__name__,
+                )
+                return jsonify({
+                    "ok": False,
+                    "error": "Invalid topology relationship.",
+                }), 400
 
             conn.execute("""
                 UPDATE devices

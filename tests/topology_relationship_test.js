@@ -21,6 +21,22 @@ const PROFILE_SOURCE = fs.readFileSync(
     "console/static/js/device-profile.js",
     "utf8"
 );
+const PAGE_SOURCE = fs.readFileSync(
+    "console/static/js/topology-page.js",
+    "utf8"
+);
+const DASHBOARD_SOURCE = fs.readFileSync(
+    "console/static/js/dashboard-topology.js",
+    "utf8"
+);
+const NETWORK_SOURCE = fs.readFileSync(
+    "console/static/js/network.js",
+    "utf8"
+);
+const PAGE_TEMPLATE = fs.readFileSync(
+    "console/templates/topology.html",
+    "utf8"
+);
 
 function device(number, deviceType, extra = {}) {
     const ip = `192.0.2.${number}`;
@@ -135,6 +151,105 @@ function environment(inventory = [], infra = [], canonical = payload()) {
     return context;
 }
 
+function topologyPageEnvironment() {
+    const ids = [
+        "topologyPageSummary",
+        "topologyUnplacedCount",
+        "topologyMap",
+        "topologyRelationships",
+        "topologyUnplaced",
+        "topologyLastUpdated",
+        "topologyRefresh",
+    ];
+    const elements = new Map(ids.map(id => [id, {
+        id,
+        innerHTML: "",
+        textContent: "",
+        setAttribute() {},
+        removeAttribute() {},
+    }]));
+    const context = {
+        window: {
+            addEventListener() {},
+        },
+        document: {
+            getElementById(id) {
+                return elements.get(id);
+            },
+            querySelectorAll() {
+                return [];
+            },
+            addEventListener() {},
+        },
+        esc: value => String(value),
+        Map,
+        Set,
+        Date,
+        String,
+        Number,
+        Array,
+        encodeURIComponent,
+    };
+    vm.createContext(context);
+    vm.runInContext(PAGE_SOURCE, context);
+    return {context, elements};
+}
+
+function authoritativePagePayload() {
+    const internet = {
+        ref: "infra:internet", kind: "infrastructure", type: "internet",
+        name: "Internet", placement: "placed", children_refs: ["infra:gateway"],
+    };
+    const gateway = {
+        ref: "infra:gateway", kind: "infrastructure", type: "isp_gateway",
+        name: "ISP gateway", placement: "placed", children_refs: ["device:router"],
+    };
+    const router = {
+        ref: "device:router", kind: "device", type: "router", ip: "192.0.2.1",
+        name: "Primary router", placement: "placed", online: true,
+        children_refs: ["device:wired", "device:wifi", "infra:wap", "infra:switch"],
+    };
+    const wired = {
+        ref: "device:wired", kind: "device", type: "computer", ip: "192.0.2.10",
+        name: "Desk PC", placement: "placed", transport: "wired", online: true,
+        children_refs: [],
+    };
+    const wifi = {
+        ref: "device:wifi", kind: "device", type: "phone", ip: "192.0.2.11",
+        name: "Kitchen phone", placement: "placed", transport: "wireless", online: true,
+        children_refs: [],
+    };
+    const wap = {
+        ref: "infra:wap", kind: "infrastructure", type: "access_point",
+        name: "Main Bedroom WAP", placement: "placed", children_refs: ["device:client"],
+    };
+    const client = {
+        ref: "device:client", kind: "device", type: "raspberry_pi", ip: "192.0.2.199",
+        name: "Deck Volumio", placement: "placed", transport: "wireless", online: true,
+        children_refs: [],
+    };
+    const sw = {
+        ref: "infra:switch", kind: "infrastructure", type: "switch",
+        name: "Loft Switch", placement: "placed", children_refs: [],
+    };
+    const unplaced = {
+        ref: "device:unplaced", kind: "device", type: "camera", ip: "192.0.2.240",
+        name: "Unplaced camera", placement: "unplaced", online: false,
+        children_refs: [],
+    };
+    return {
+        path: [internet, gateway, router],
+        roots: [internet, unplaced],
+        nodes: [internet, gateway, router, wired, wifi, wap, client, sw, unplaced],
+        relationships: [
+            {subject_ref: "device:client", parent_ref: "infra:wap", transport: "wireless"},
+            {subject_ref: "device:wired", parent_ref: "device:router", transport: "wired"},
+        ],
+        unplaced: [unplaced],
+        summary: {devices: 6, placed_devices: 5, unplaced_devices: 1},
+    };
+}
+
 function tree(context) {
     return context.window.buildTopologyTree(
         context.devices,
@@ -230,6 +345,82 @@ test("device Network Profile renders a rich manual relationship", () => {
     assert.match(html, /Manual/);
     assert.match(html, /192\.0\.2\.10/);
     assert.doesNotMatch(html, /Root \/ unassigned/);
+});
+
+test("dedicated topology map renders placed hierarchy and excludes unplaced devices", () => {
+    const {context, elements} = topologyPageEnvironment();
+    context.renderAuthoritativeTopology(authoritativePagePayload());
+    const html = elements.get("topologyMap").innerHTML;
+
+    assert.match(html, /Internet/);
+    assert.match(html, /ISP gateway/);
+    assert.match(html, /Primary router/);
+    assert.match(html, /Wired/);
+    assert.match(html, /Router Wi-Fi/);
+    assert.match(html, /Access points/);
+    assert.match(html, /Switches/);
+    assert.match(html, /Deck Volumio/);
+    assert.doesNotMatch(html, /Unplaced camera/);
+    assert.equal((html.match(/Deck Volumio/g) || []).length, 1);
+
+    const emptyBranches = authoritativePagePayload();
+    emptyBranches.nodes = emptyBranches.nodes.filter(node => node.ref !== "infra:switch");
+    emptyBranches.path[2].children_refs = emptyBranches.path[2].children_refs
+        .filter(ref => ref !== "infra:switch");
+    context.renderAuthoritativeTopology(emptyBranches);
+    assert.match(elements.get("topologyMap").innerHTML, /No placed devices/);
+});
+
+test("topology relationships and unplaced views expose compact workflow actions", () => {
+    const {context, elements} = topologyPageEnvironment();
+    context.renderAuthoritativeTopology(authoritativePagePayload());
+    const relationships = elements.get("topologyRelationships").innerHTML;
+    const unplaced = elements.get("topologyUnplaced").innerHTML;
+
+    assert.match(relationships, /Deck Volumio/);
+    assert.match(relationships, /Main Bedroom WAP/);
+    assert.match(relationships, /Wireless/);
+    assert.match(relationships, /Manual/);
+    assert.match(relationships, /edit=identity#identityEditor/);
+    assert.doesNotMatch(relationships, /confidence|provider|evidence|diagnostic/i);
+    assert.match(unplaced, /Unplaced camera/);
+    assert.match(unplaced, /Assign/);
+    assert.match(unplaced, /device%3A|device=192\.0\.2\.240/);
+});
+
+test("map follows a fresh reparent without leaving a stale branch", () => {
+    const {context, elements} = topologyPageEnvironment();
+    const moved = authoritativePagePayload();
+    const wap = moved.nodes.find(node => node.ref === "infra:wap");
+    const sw = moved.nodes.find(node => node.ref === "infra:switch");
+    const router = moved.nodes.find(node => node.ref === "device:router");
+
+    wap.children_refs = [];
+    sw.children_refs = ["device:client"];
+    router.children_refs = router.children_refs
+        .filter(ref => ref !== "infra:wap");
+    context.renderAuthoritativeTopology(moved);
+    let html = elements.get("topologyMap").innerHTML;
+    assert.equal((html.match(/Deck Volumio/g) || []).length, 1);
+    assert.ok(html.indexOf("Deck Volumio") > html.indexOf("Loft Switch"));
+
+    const returned = authoritativePagePayload();
+    context.renderAuthoritativeTopology(returned);
+    html = elements.get("topologyMap").innerHTML;
+    assert.equal((html.match(/Deck Volumio/g) || []).length, 1);
+    assert.ok(html.indexOf("Deck Volumio") > html.indexOf("Main Bedroom WAP"));
+});
+
+test("topology refresh and dashboard remain compact and placement-aware", () => {
+    assert.match(PAGE_SOURCE, /topology:updated/);
+    assert.match(PAGE_SOURCE, /beacn-topology-updated/);
+    assert.match(NETWORK_SOURCE, /notifyTopologyUpdated/);
+    assert.match(NETWORK_SOURCE, /edit.*identity/);
+    assert.doesNotMatch(DASHBOARD_SOURCE, /topologyTree|topologyRelationships|topologyUnplaced/);
+    assert.match(DASHBOARD_SOURCE, /online devices/);
+    assert.match(PAGE_TEMPLATE, /data-topology-view="map"/);
+    assert.match(PAGE_TEMPLATE, /class="topology-refresh-button"/);
+    assert.doesNotMatch(PAGE_TEMPLATE, /topology-path-card/);
 });
 
 test("direct wired, direct wireless and WAP clients remain presentation branches", () => {

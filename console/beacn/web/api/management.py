@@ -12,6 +12,7 @@ from beacn.management import (
     ManagementStorageError,
     ManagementValidationError,
 )
+from beacn.management.arl import BroadcomARLDiagnostic
 from beacn.management.collection import (
     CollectionError,
     FDBCompatibilityProbeError,
@@ -21,6 +22,11 @@ from beacn.management.collection import (
     NetworkmapStructureCompatibilityProbeError,
 )
 from beacn.management.connectivity import ConnectivityError, HostIdentity
+from beacn.management.fdb import FDBCompatibilityDiagnostic
+from beacn.management.networkmap import NETWORKMAP_WIRED_MESSAGES
+from beacn.management.networkmap_artifact import NETWORKMAP_ARTIFACT_MESSAGES
+from beacn.management.networkmap_file_access import NETWORKMAP_FILE_ACCESS_MESSAGES
+from beacn.management.networkmap_structure import NETWORKMAP_STRUCTURE_MESSAGES
 from beacn.security import (
     CredentialCryptoError,
     CredentialKeyUnavailable,
@@ -52,6 +58,48 @@ SOURCE_UPDATE_FIELDS = frozenset(
         "capabilities",
     }
 )
+
+FDB_COMPATIBILITY_MESSAGES = {
+    FDBCompatibilityDiagnostic.PLAIN_SUPPORTED: (
+        "Bridge FDB plain compatibility confirmed."
+    ),
+    FDBCompatibilityDiagnostic.PLAIN_OUTPUT_INCOMPATIBLE: (
+        "Bridge FDB plain output is incompatible."
+    ),
+    FDBCompatibilityDiagnostic.PLAIN_NONZERO: (
+        "Plain Bridge FDB compatibility could not be established."
+    ),
+    FDBCompatibilityDiagnostic.PROBE_TIMEOUT: "Bridge FDB compatibility check timed out.",
+    FDBCompatibilityDiagnostic.PROBE_OUTPUT_TOO_LARGE: (
+        "Bridge FDB compatibility output exceeded its safety limit."
+    ),
+    FDBCompatibilityDiagnostic.AUTHENTICATION_FAILED: "Bridge FDB authentication failed.",
+    FDBCompatibilityDiagnostic.HOST_IDENTITY_CHANGED: (
+        "Bridge FDB host identity verification failed."
+    ),
+    FDBCompatibilityDiagnostic.CONFIGURATION_INVALID: (
+        "Bridge FDB compatibility source is not configured."
+    ),
+    FDBCompatibilityDiagnostic.PROBE_FAILED: "Bridge FDB compatibility probe failed safely.",
+}
+
+BROADCOM_ARL_MESSAGES = {
+    BroadcomARLDiagnostic.BROADCOM_ARL_NONZERO: (
+        "Broadcom ARL command was not accepted by this device."
+    ),
+    BroadcomARLDiagnostic.PROBE_TIMEOUT: "Broadcom ARL compatibility check timed out.",
+    BroadcomARLDiagnostic.PROBE_OUTPUT_TOO_LARGE: (
+        "Broadcom ARL compatibility output exceeded its safety limit."
+    ),
+    BroadcomARLDiagnostic.AUTHENTICATION_FAILED: "Broadcom ARL authentication failed.",
+    BroadcomARLDiagnostic.HOST_IDENTITY_CHANGED: (
+        "Broadcom ARL host identity verification failed."
+    ),
+    BroadcomARLDiagnostic.CONFIGURATION_INVALID: (
+        "Broadcom ARL compatibility source is not configured."
+    ),
+    BroadcomARLDiagnostic.PROBE_FAILED: "Broadcom ARL compatibility probe failed safely.",
+}
 
 
 def _experimental_management_guard():
@@ -201,6 +249,12 @@ def create_management_blueprint(
         return collection_service()
 
     def handle_error(exc, action=None, object_id=None):
+        current_app.logger.error(
+            "management_api_failure action=%s object_id=%s exception_type=%s",
+            action or "unknown",
+            object_id,
+            type(exc).__name__,
+        )
         if action:
             outcome = (
                 exc.diagnostic.value
@@ -226,11 +280,13 @@ def create_management_blueprint(
         if isinstance(exc, ManagementNotFoundError):
             return _error("not_found", "Management record was not found.", 404)
         if isinstance(exc, ManagementValidationError | CredentialValidationError):
-            return _error("validation_failed", str(exc), 400)
+            return _error(
+                "validation_failed", "Management request validation failed.", 400
+            )
         if isinstance(exc, CredentialCryptoError):
             return _error("credential_unavailable", "Credential operation failed.", 409)
         if isinstance(exc, ManagementStorageError):
-            return _error("conflict", str(exc), 409)
+            return _error("conflict", "Management record could not be saved.", 409)
         if isinstance(exc, ConnectivityError):
             return _error(
                 "connectivity_failed", "Connectivity test failed safely.", 503
@@ -246,9 +302,19 @@ def create_management_blueprint(
                 }
                 else 503
             )
+            if isinstance(exc.diagnostic, BroadcomARLDiagnostic):
+                message = BROADCOM_ARL_MESSAGES.get(
+                    exc.diagnostic,
+                    "Broadcom ARL compatibility check failed safely.",
+                )
+            else:
+                message = FDB_COMPATIBILITY_MESSAGES.get(
+                    exc.diagnostic,
+                    "Bridge FDB compatibility check failed safely.",
+                )
             return _error(
                 exc.diagnostic.value,
-                str(exc),
+                message,
                 status,
                 diagnostic=exc.diagnostic.value,
             )
@@ -265,7 +331,9 @@ def create_management_blueprint(
             )
             return _error(
                 exc.diagnostic.value,
-                str(exc),
+                NETWORKMAP_WIRED_MESSAGES.get(
+                    exc.diagnostic, "ASUS Networkmap compatibility check failed safely."
+                ),
                 status,
                 diagnostic=exc.diagnostic.value,
             )
@@ -282,7 +350,10 @@ def create_management_blueprint(
             )
             return _error(
                 exc.diagnostic.value,
-                str(exc),
+                NETWORKMAP_ARTIFACT_MESSAGES.get(
+                    exc.diagnostic,
+                    "ASUS Networkmap artifact check failed safely.",
+                ),
                 status,
                 diagnostic=exc.diagnostic.value,
             )
@@ -299,7 +370,10 @@ def create_management_blueprint(
             )
             return _error(
                 exc.diagnostic.value,
-                str(exc),
+                NETWORKMAP_FILE_ACCESS_MESSAGES.get(
+                    exc.diagnostic,
+                    "ASUS Networkmap file-access check failed safely.",
+                ),
                 status,
                 diagnostic=exc.diagnostic.value,
             )
@@ -316,7 +390,10 @@ def create_management_blueprint(
             )
             return _error(
                 exc.diagnostic.value,
-                str(exc),
+                NETWORKMAP_STRUCTURE_MESSAGES.get(
+                    exc.diagnostic,
+                    "ASUS Networkmap structure check failed safely.",
+                ),
                 status,
                 diagnostic=exc.diagnostic.value,
             )
@@ -337,7 +414,7 @@ def create_management_blueprint(
             )
             return _error(
                 exc.category,
-                str(exc),
+                "Management collection failed safely.",
                 status,
                 diagnostic=(exc.diagnostic.value if exc.diagnostic else None),
             )

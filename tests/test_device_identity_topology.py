@@ -237,6 +237,13 @@ def test_identity_save_validation_is_atomic_for_invalid_parent_edges(app):
     for target, payload in invalid_payloads:
         response = client.post(f"/api/device/{target}/identity", json=payload)
         assert response.status_code == 400
+        assert response.get_json()["ok"] is False
+        assert response.get_json()["error"] in {
+            "A device cannot connect through itself.",
+            "Invalid topology relationship.",
+            "Unsupported connection method.",
+            "Infrastructure parent was not found.",
+        }
 
         current_device = persisted_device(target)
         assert current_device["connection_parent_ref"] == original_devices[target]["connection_parent_ref"]

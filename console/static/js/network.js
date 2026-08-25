@@ -147,6 +147,22 @@
   const identityEditorMessage =
     document.getElementById('identityEditorMessage');
 
+  let requestedIdentityOpened = false;
+
+
+  function notifyTopologyUpdated() {
+    window.dispatchEvent(new CustomEvent('topology:updated'));
+
+    try {
+      window.localStorage.setItem(
+        'beacn-topology-updated',
+        String(Date.now())
+      );
+    } catch (_error) {
+      // Storage may be unavailable; the in-page event still fires.
+    }
+  }
+
 
   function closeIdentityEditor() {
     identityEditor.hidden = true;
@@ -429,6 +445,8 @@
        */
       await details(false);
 
+      notifyTopologyUpdated();
+
       setTimeout(closeIdentityEditor, 650);
     } catch (error) {
       identityEditorMessage.textContent =
@@ -480,6 +498,21 @@
   async function refreshDashboard() {
     await refreshDevices();
     await refreshHealth();
+
+    if (!requestedIdentityOpened) {
+      const params = new URLSearchParams(window.location.search);
+      const target = params.get('device');
+
+      if (
+        params.get('edit') === 'identity' &&
+        target &&
+        devices.some(device => device.ip === target)
+      ) {
+        select.value = target;
+        requestedIdentityOpened = true;
+        await openIdentityEditor();
+      }
+    }
   }
 
   refreshDashboard();

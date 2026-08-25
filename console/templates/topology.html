@@ -28,7 +28,12 @@
         <strong id="topologyPageSummary">Loading topology…</strong>
         <span class="muted">Manual relationships determine placement.</span>
       </div>
-      <button type="button" id="topologyRefresh">Refresh</button>
+      <div class="topology-page-toolbar-actions">
+        <span class="muted" id="topologyLastUpdated">Waiting for update</span>
+        <button type="button" id="topologyRefresh" class="topology-refresh-button" title="Refresh topology">
+          <span aria-hidden="true">↻</span> Refresh
+        </button>
+      </div>
     </section>
 
     <nav class="topology-view-tabs" aria-label="Topology views">
@@ -38,15 +43,9 @@
     </nav>
 
     <section class="topology-page-view" data-topology-panel="map">
-      <div class="card topology-path-card">
-        <div class="topology-page-section-heading">
-          <div><h2>Network path</h2><p class="muted">A compact view of the configured upstream path.</p></div>
-        </div>
-        <div id="topologyPagePath"></div>
-      </div>
       <div class="card">
         <div class="topology-page-section-heading">
-          <div><h2>Topology map</h2><p class="muted">Every configured relationship is shown at its actual hierarchy level.</p></div>
+          <div><h2>Map</h2><p class="muted">Internet, infrastructure branches, and devices with an authoritative placement.</p></div>
         </div>
         <div id="topologyMap" class="topology-map-tree">Loading topology map…</div>
       </div>
