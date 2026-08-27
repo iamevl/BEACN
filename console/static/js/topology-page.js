@@ -47,172 +47,16 @@ function topologyPageTransportLabel(transport) {
     return "Unknown";
 }
 
+function topologyPageDeviceProfileUrl(node, editIdentity = false) {
+    const ip = String(node?.ip || "").trim();
+    if (!ip) return "";
+
+    return `/?device=${encodeURIComponent(ip)}` +
+        (editIdentity ? "&edit=identity#identityEditor" : "");
+}
+
 function topologyPageAssignUrl(node) {
-    return `/?device=${encodeURIComponent(node?.ip || "")}&edit=identity#identityEditor`;
-}
-
-function topologyPageNodeCard(node, byRef) {
-    const isInfrastructure = node?.kind === "infrastructure";
-    const childCount = (node?.children_refs || [])
-        .filter(ref => byRef.has(ref)).length;
-    const status = !isInfrastructure
-        ? `<span class="topology-map-status ${node?.online ? "online" : "offline"}" aria-label="${node?.online ? "Online" : "Offline"}"></span>`
-        : "";
-    const transport = node?.transport
-        ? `<span class="topology-map-transport">${topologyPageEscape(topologyPageTransportLabel(node.transport))}</span>`
-        : "";
-    const metadata = [
-        topologyPageTypeLabel(node),
-        node?.ip,
-        childCount ? `${childCount} connected` : "",
-    ].filter(Boolean).join(" · ");
-
-    return `
-      <article class="topology-map-card ${isInfrastructure ? "infrastructure" : "device"}">
-        <span class="topology-map-icon" aria-hidden="true">${topologyPageNodeIcon(node)}</span>
-        <span class="topology-map-card-copy">
-          <strong>${topologyPageEscape(topologyPageNodeLabel(node))}</strong>
-          <small>${topologyPageEscape(metadata)}</small>
-        </span>
-        <span class="topology-map-card-meta">${transport}${status}</span>
-      </article>`;
-}
-
-function topologyPagePlacedChildren(node, byRef, trail = new Set()) {
-    const nextTrail = new Set(trail);
-    if (node?.ref) nextTrail.add(node.ref);
-    return (node?.children_refs || [])
-        .map(ref => byRef.get(ref))
-        .filter(child => child && !nextTrail.has(child.ref))
-        .filter(child => child.kind === "infrastructure" || child.placement === "placed");
-}
-
-function topologyPageBranchKind(parent, child) {
-    if (child.kind === "infrastructure") {
-        if (child.type === "access_point") return "access-points";
-        if (child.type === "switch") return "switches";
-        if (child.type === "router") return "routers";
-        return "infrastructure";
-    }
-    if (String(child.transport).toLowerCase() === "wireless") {
-        return parent?.type === "router" ? "router-wifi" : "wifi-clients";
-    }
-    if (String(child.transport).toLowerCase() === "wired") return "wired";
-    return "placed-devices";
-}
-
-function topologyPageBranchLabel(kind) {
-    return {
-        wired: "Wired",
-        "router-wifi": "Router Wi-Fi",
-        "wifi-clients": "Wi-Fi clients",
-        "access-points": "Access points",
-        switches: "Switches",
-        routers: "Routers",
-        infrastructure: "Infrastructure",
-        "placed-devices": "Placed devices",
-    }[kind] || "Placed devices";
-}
-
-function topologyPageRenderNestedNode(node, byRef, trail = new Set()) {
-    const nextTrail = new Set(trail);
-    nextTrail.add(node.ref);
-    const children = topologyPagePlacedChildren(node, byRef, nextTrail);
-    return `
-      <div class="topology-map-subtree">
-        ${topologyPageNodeCard(node, byRef)}
-        ${children.length ? `
-          <div class="topology-map-subtree-children">
-            ${children.map(child => topologyPageRenderNestedNode(child, byRef, nextTrail)).join("")}
-          </div>` : ""}
-      </div>`;
-}
-
-function topologyPageRenderBranches(parent, children, byRef) {
-    const groups = new Map();
-    children.forEach(child => {
-        const kind = topologyPageBranchKind(parent, child);
-        if (!groups.has(kind)) groups.set(kind, []);
-        groups.get(kind).push(child);
-    });
-
-    if (parent?.type === "router") {
-        ["wired", "router-wifi", "access-points", "switches"].forEach(kind => {
-            if (!groups.has(kind)) groups.set(kind, []);
-        });
-    }
-
-    if (!groups.size) return "";
-    const orderedGroups = [...groups.entries()].sort(([left], [right]) => {
-        const order = ["wired", "router-wifi", "access-points", "switches", "routers", "infrastructure", "wifi-clients", "placed-devices"];
-        return order.indexOf(left) - order.indexOf(right);
-    });
-
-    return `
-      <div class="topology-map-branches" aria-label="${topologyPageEscape(topologyPageNodeLabel(parent))} branches">
-        ${orderedGroups.map(([kind, items]) => `
-          <section class="topology-map-branch ${items.length ? "has-items" : "empty"}">
-            <header class="topology-map-branch-header">
-              <span>${topologyPageEscape(topologyPageBranchLabel(kind))}</span>
-              <small>${items.length}</small>
-            </header>
-            <div class="topology-map-branch-content">
-              ${items.length
-                  ? items.map(item => topologyPageRenderNestedNode(item, byRef)).join("")
-                  : '<p class="topology-map-empty-branch">No placed devices</p>'}
-            </div>
-          </section>`).join("")}
-      </div>`;
-}
-
-function topologyPageRenderPath(path, byRef) {
-    if (!path.length) {
-        return '<p class="topology-map-empty">No configured upstream infrastructure path yet.</p>';
-    }
-    return `
-      <div class="topology-map-upstream" aria-label="Configured upstream path">
-        ${path.map((node, index) => `
-          <div class="topology-map-upstream-item">
-            ${topologyPageNodeCard(node, byRef)}
-            ${index < path.length - 1 ? '<span class="topology-map-connector" aria-hidden="true">↓</span>' : ''}
-          </div>`).join("")}
-      </div>`;
-}
-
-function topologyPageRenderMap(payload, byRef) {
-    const path = (Array.isArray(payload?.path) ? payload.path : [])
-        .map(node => byRef.get(node.ref) || node)
-        .filter(Boolean);
-    const pathRefs = new Set(path.map(node => node.ref));
-    const router = path.find(node => node.type === "router") || path[path.length - 1];
-    const branchChildren = router
-        ? topologyPagePlacedChildren(router, byRef)
-            .filter(child => !pathRefs.has(child.ref))
-        : [];
-
-    const fallbackInfrastructure = !path.length
-        ? (Array.isArray(payload?.roots) ? payload.roots : [])
-            .map(node => byRef.get(node.ref) || node)
-            .filter(node => node?.kind === "infrastructure")
-            .filter(node => node?.placement === "placed" || node?.type === "internet" || node?.type === "isp_gateway")
-        : [];
-
-    return `
-      <div class="topology-map-canvas">
-        ${topologyPageRenderPath(path, byRef)}
-        ${router ? `
-          <div class="topology-map-primary">
-            <span class="topology-map-primary-label">Branches from ${topologyPageEscape(topologyPageNodeLabel(router))}</span>
-            ${topologyPageRenderBranches(router, branchChildren, byRef)}
-          </div>` : ""}
-        ${fallbackInfrastructure.length ? `
-          <div class="topology-map-fallback">
-            ${fallbackInfrastructure.map(node => topologyPageRenderNestedNode(node, byRef)).join("")}
-          </div>` : ""}
-        ${!path.length && !fallbackInfrastructure.length
-            ? '<p class="topology-map-empty">No placed infrastructure is available for the map yet.</p>'
-            : ""}
-      </div>`;
+    return topologyPageDeviceProfileUrl(node, true);
 }
 
 function topologyPageRelationshipSource(subject) {
@@ -253,29 +97,102 @@ function topologyPageRenderUnplaced(unplaced) {
       <article class="topology-unplaced-card">
         <div class="topology-unplaced-card-heading">
           <span class="topology-map-icon" aria-hidden="true">${topologyPageNodeIcon(node)}</span>
-          <div><strong>${topologyPageEscape(topologyPageNodeLabel(node))}</strong><small>${topologyPageEscape(topologyPageTypeLabel(node))}</small></div>
+          <a class="topology-unplaced-card-link" href="${topologyPageDeviceProfileUrl(node)}">
+            <strong>${topologyPageEscape(topologyPageNodeLabel(node))}</strong>
+            <small>${topologyPageEscape(topologyPageTypeLabel(node))}</small>
+          </a>
         </div>
         <span class="topology-unplaced-ip">${topologyPageEscape(node.ip || "IP unavailable")}</span>
         <a class="topology-assign-action" href="${topologyPageAssignUrl(node)}">Assign <span aria-hidden="true">→</span></a>
       </article>`).join("");
 }
 
+function topologyPagePlacementCounts(payload, model) {
+    const summary = payload?.summary || {};
+    const authoritative = {
+        total: Number(summary.devices || 0),
+        placed: Number(summary.placed_devices || 0),
+        unplaced: Number(summary.unplaced_devices || 0),
+        listedUnplaced: Array.isArray(payload?.unplaced)
+            ? payload.unplaced.length
+            : 0,
+    };
+    const hierarchy = model
+        ? {
+            total: Number(model.total || 0),
+            unplaced: Array.isArray(model.unassigned)
+                ? model.unassigned.length
+                : 0,
+        }
+        : null;
+
+    const authoritativeMismatch =
+        authoritative.placed + authoritative.unplaced !== authoritative.total ||
+        authoritative.listedUnplaced !== authoritative.unplaced;
+    /* Keep this comparison presentation-only; the authoritative payload
+     * remains the source of placement counts and listed Unplaced objects. */
+    const hierarchyMismatch = hierarchy && (
+        hierarchy.total !== authoritative.total ||
+        hierarchy.unplaced !== authoritative.unplaced
+    );
+
+    return {
+        authoritative,
+        hierarchy,
+        mismatch: Boolean(authoritativeMismatch || hierarchyMismatch),
+    };
+}
+
+function renderTopologyPlacementConsistency(payload, model) {
+    const element = document.getElementById("topologyPlacementConsistency");
+    if (!element) return;
+
+    const counts = topologyPagePlacementCounts(payload, model);
+    if (!counts.mismatch) {
+        element.hidden = true;
+        element.textContent = "";
+        return;
+    }
+
+    const {authoritative, hierarchy} = counts;
+    const hierarchyText = hierarchy
+        ? `${hierarchy.total} total / ${hierarchy.unplaced} unplaced`
+        : "unavailable";
+    element.hidden = false;
+    element.textContent =
+        `Placement count discrepancy: authoritative summary reports ` +
+        `${authoritative.total} total / ${authoritative.unplaced} unplaced; ` +
+        `hierarchy presents ${hierarchyText}. Review relationship data; no ` +
+        "topology semantics were changed.";
+}
+
 function renderAuthoritativeTopology(payload) {
     authoritativeTopology = payload;
     const nodes = Array.isArray(payload?.nodes) ? payload.nodes : [];
     const byRef = new Map(nodes.map(node => [node.ref, node]));
-    const relationships = Array.isArray(payload?.relationships) ? payload.relationships : [];
+    const relationships = Array.isArray(payload?.relationships)
+        ? payload.relationships
+        : [];
     const unplaced = Array.isArray(payload?.unplaced) ? payload.unplaced : [];
     const summary = payload?.summary || {};
 
     document.getElementById("topologyPageSummary").textContent =
         `${summary.devices || 0} devices · ${summary.placed_devices || 0} placed · ${summary.unplaced_devices || 0} unplaced`;
     document.getElementById("topologyUnplacedCount").textContent = String(unplaced.length);
-    document.getElementById("topologyMap").innerHTML = topologyPageRenderMap(payload, byRef);
     document.getElementById("topologyRelationships").innerHTML =
         topologyPageRenderRelationships(relationships, byRef);
     document.getElementById("topologyUnplaced").innerHTML =
         topologyPageRenderUnplaced(unplaced);
+
+    const model = typeof refreshTopology === "function"
+        ? refreshTopology()
+        : null;
+    const stage = document.getElementById("topologyStage");
+    if (!model && stage) {
+        stage.textContent = "Loading topology hierarchy…";
+    }
+    renderTopologyPlacementConsistency(payload, model);
+
     const updated = document.getElementById("topologyLastUpdated");
     if (updated) updated.textContent = `Updated ${new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}`;
 }
@@ -284,12 +201,38 @@ async function loadAuthoritativeTopology() {
     const refresh = document.getElementById("topologyRefresh");
     refresh?.setAttribute("aria-busy", "true");
     try {
-        const response = await fetch("/api/topology");
-        if (!response.ok) throw new Error("Topology request failed");
-        renderAuthoritativeTopology(await response.json());
+        const responses = await Promise.all([
+            fetch("/api/topology"),
+            fetch("/api/devices"),
+        ]);
+        if (responses.some(response => !response.ok)) {
+            throw new Error("Topology request failed");
+        }
+
+        const [topologyPayload, devicesPayload] =
+            await Promise.all(responses.map(response => response.json()));
+
+        if (!Array.isArray(devicesPayload?.devices) ||
+            !Array.isArray(topologyPayload?.relationships) ||
+            !Array.isArray(topologyPayload?.unplaced)) {
+            throw new Error("Authoritative topology data is invalid");
+        }
+
+        devices = devicesPayload.devices;
+        infrastructure = Array.isArray(devicesPayload.infrastructure)
+            ? devicesPayload.infrastructure
+            : [];
+        canonicalRelationships = {
+            available: true,
+            relationships: topologyPayload.relationships,
+            unplaced: topologyPayload.unplaced,
+            unresolved_relationships: topologyPayload.unplaced,
+        };
+        renderAuthoritativeTopology(topologyPayload);
     } catch (_error) {
         document.getElementById("topologyPageSummary").textContent = "Topology unavailable";
-        document.getElementById("topologyMap").innerHTML = '<p class="topology-map-empty">Topology is temporarily unavailable.</p>';
+        document.getElementById("topologyStage").textContent =
+            "Topology is temporarily unavailable.";
     } finally {
         refresh?.removeAttribute("aria-busy");
     }
@@ -297,6 +240,7 @@ async function loadAuthoritativeTopology() {
 
 window.renderAuthoritativeTopology = renderAuthoritativeTopology;
 window.loadAuthoritativeTopology = loadAuthoritativeTopology;
+window.topologyPagePlacementCounts = topologyPagePlacementCounts;
 
 document.addEventListener("DOMContentLoaded", () => {
     document.querySelectorAll("[data-topology-view]").forEach(button => {

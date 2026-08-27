@@ -4,7 +4,8 @@
  * ------------------------------------------------------------------
  * Topology Tree -> Existing Renderer View Model
  *
- * Relationship truth comes from topology-tree.js.
+ * Authoritative placement truth comes from /api/topology through
+ * topology-tree.js.
  *
  * This adapter deliberately preserves the current four-column
  * presentation so the renderer can be migrated independently from
@@ -38,31 +39,41 @@ function topologyTreeInfrastructureChildren(node) {
 }
 
 
-function topologyTreeInfrastructureBranch(node) {
+function topologyTreeDownstreamInfrastructureChildren(node) {
+    return topologyTreeInfrastructureChildren(node)
+        /*
+         * Access points retain their dedicated horizontal columns.  Their
+         * parent/child relationship is represented by the wireless-backhaul
+         * connector, rather than by nesting one AP beneath another branch.
+         */
+        .filter(child =>
+            child.device?.device_type !== 'access_point'
+        );
+}
+
+
+function topologyTreeInfrastructureBranches(node, territoryDepth = 0) {
+    return topologyTreeDownstreamInfrastructureChildren(node)
+        .map(child =>
+            topologyTreeInfrastructureBranch(
+                child,
+                territoryDepth + 1
+            )
+        )
+        .filter(Boolean);
+}
+
+
+function topologyTreeInfrastructureBranch(node, territoryDepth = 0) {
     if (!node) {
         return null;
     }
 
     const infrastructureChildren =
-        topologyTreeInfrastructureChildren(node)
-            /*
-             * Access points keep their true parent relationship
-             * in the canonical topology tree, but they are
-             * presented exclusively in the dedicated WAP columns.
-             *
-             * This prevents a wired WAP from appearing once under
-             * its switch and again as an access-point column.
-             */
-            .filter(child =>
-                child.device?.device_type !==
-                'access_point'
-            )
-            .map(child =>
-                topologyTreeInfrastructureBranch(
-                    child
-                )
-            )
-            .filter(Boolean);
+        topologyTreeInfrastructureBranches(
+            node,
+            territoryDepth
+        );
 
     return {
         device: node.device,
@@ -95,8 +106,27 @@ function topologyTreeInfrastructureBranch(node) {
             node.relationship.reason,
 
         resolutionStatus:
-            node.relationship.resolution_status
+            node.relationship.resolution_status,
+
+        territoryDepth
     };
+}
+
+
+function topologyTreeDetachedAccessPointPlacements(tree) {
+    return [...(tree?.nodes?.values() || [])]
+        .filter(node =>
+            node.device?.device_type === "access_point" &&
+            !node.parent
+        )
+        .map(node => ({
+            parent: node.device,
+            clients: topologySortDevices(
+                topologyTreeEndpointChildren(node)
+            ),
+            treeNode: node,
+        }))
+        .filter(branch => branch.clients.length);
 }
 
 
@@ -143,8 +173,9 @@ function topologyTreeToViewModel(tree) {
         [...tree.nodes.values()]
             .filter(node =>
                 node.device?.device_type ===
-                'access_point'
-            );
+                    'access_point'
+            )
+            .filter(node => node.parent);
 
     /*
      * Wired infrastructure branches.
@@ -205,8 +236,9 @@ function topologyTreeToViewModel(tree) {
     }
 
     /*
-     * Access points remain horizontal columns in the current UI,
-     * regardless of their physical depth in the canonical tree.
+     * Assigned access points remain horizontal columns in the current UI,
+     * regardless of their physical depth in the canonical tree. An access
+     * point without an authoritative parent remains in Unplaced instead.
      *
      * Their physical parent and transport now come exclusively
      * from the Relationship Engine.
@@ -216,14 +248,6 @@ function topologyTreeToViewModel(tree) {
             .map(node => {
                 const parentNode = node.parent;
 
-                /*
-                 * An AP is known infrastructure even when BEACN
-                 * cannot yet prove its physical parent.
-                 *
-                 * It therefore receives its own topology column
-                 * rather than remaining an ordinary unassigned
-                 * endpoint.
-                 */
                 const relationshipResolved =
                     Boolean(parentNode);
 
@@ -253,8 +277,9 @@ function topologyTreeToViewModel(tree) {
                     device: node.device,
 
                     infrastructure:
-                        topologyTreeInfrastructureChildren(
-                            node
+                        topologyTreeInfrastructureBranches(
+                            node,
+                            0
                         ),
 
                     direct: [],
@@ -375,13 +400,12 @@ function topologyTreeToViewModel(tree) {
                 )
         );
 
+    const detachedAccessPointPlacements =
+        topologyTreeDetachedAccessPointPlacements(tree);
+
     const unassigned =
         topologySortDevices(
             (tree.unassigned || [])
-                .filter(node =>
-                    node.device?.device_type !==
-                    'access_point'
-                )
                 .map(node => node.device)
         );
 
@@ -401,6 +425,8 @@ function topologyTreeToViewModel(tree) {
 
         coreServices,
 
+        detachedAccessPointPlacements,
+
         unassigned,
 
         /*
@@ -416,7 +442,7 @@ function topologyTreeToViewModel(tree) {
             tree.relationshipsAvailable,
 
         modelSource:
-            'canonical-relationships'
+            'authoritative-topology'
     };
 }
 

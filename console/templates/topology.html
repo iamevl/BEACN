@@ -36,6 +36,8 @@
       </div>
     </section>
 
+    <p id="topologyPlacementConsistency" class="topology-placement-consistency" hidden></p>
+
     <nav class="topology-view-tabs" aria-label="Topology views">
       <button type="button" class="active" data-topology-view="map">Map</button>
       <button type="button" data-topology-view="relationships">Relationships</button>
@@ -47,7 +49,7 @@
         <div class="topology-page-section-heading">
           <div><h2>Map</h2><p class="muted">Internet, infrastructure branches, and devices with an authoritative placement.</p></div>
         </div>
-        <div id="topologyMap" class="topology-map-tree">Loading topology map…</div>
+        <div id="topologyStage" class="topology-stage">Loading topology hierarchy…</div>
       </div>
     </section>
 
@@ -71,5 +73,9 @@
   </main>
   <script src="{{ url_for('static', filename='js/core.js') }}?v={{ app_version }}"></script>
   <script src="{{ url_for('static', filename='js/topology-page.js') }}?v={{ app_version }}"></script>
+  <script src="{{ url_for('static', filename='js/device-types.js') }}?v={{ app_version }}"></script>
+  <script src="{{ url_for('static', filename='js/topology-tree.js') }}?v={{ app_version }}"></script>
+  <script src="{{ url_for('static', filename='js/topology-view-model.js') }}?v={{ app_version }}"></script>
+  <script src="{{ url_for('static', filename='js/topology.js') }}?v={{ app_version }}"></script>
 </body>
 </html>

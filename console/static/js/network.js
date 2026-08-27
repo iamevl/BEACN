@@ -150,6 +150,24 @@
   let requestedIdentityOpened = false;
 
 
+  async function openRequestedIdentityEditor() {
+    if (requestedIdentityOpened) return;
+
+    const target =
+      typeof deviceProfileEditIdentityTarget === 'function'
+        ? deviceProfileEditIdentityTarget()
+        : '';
+
+    if (!target || !devices.some(device => device.ip === target)) {
+      return;
+    }
+
+    select.value = target;
+    requestedIdentityOpened = true;
+    await openIdentityEditor();
+  }
+
+
   function notifyTopologyUpdated() {
     window.dispatchEvent(new CustomEvent('topology:updated'));
 
@@ -498,21 +516,6 @@
   async function refreshDashboard() {
     await refreshDevices();
     await refreshHealth();
-
-    if (!requestedIdentityOpened) {
-      const params = new URLSearchParams(window.location.search);
-      const target = params.get('device');
-
-      if (
-        params.get('edit') === 'identity' &&
-        target &&
-        devices.some(device => device.ip === target)
-      ) {
-        select.value = target;
-        requestedIdentityOpened = true;
-        await openIdentityEditor();
-      }
-    }
   }
 
   refreshDashboard();

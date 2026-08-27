@@ -655,4 +655,6 @@ document.addEventListener(
     drawDeviceTypeChart
 );
 
-refreshDeviceTypes();
+if (document.getElementById('deviceTypeChart')) {
+    refreshDeviceTypes();
+}

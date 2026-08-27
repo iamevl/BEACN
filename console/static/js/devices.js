@@ -297,6 +297,24 @@
     canonicalRelationships = await relationshipRequest;
     renderDeviceOptions(oldValue);
 
+    const requestedDevice =
+      typeof deviceProfileNavigationTarget === 'function'
+        ? deviceProfileNavigationTarget()
+        : '';
+
+    if (
+      requestedDevice &&
+      Array.from(select.options).some(
+        option => option.value === requestedDevice
+      )
+    ) {
+      select.value = requestedDevice;
+    }
+
+    if (typeof openRequestedIdentityEditor === 'function') {
+      await openRequestedIdentityEditor();
+    }
+
     if (typeof refreshTopology === 'function') {
       refreshTopology();
     }

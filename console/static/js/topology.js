@@ -23,6 +23,27 @@ function topologyDeviceSubtitle(device) {
     );
 }
 
+function topologyDeviceIsEditable(device) {
+    return Boolean(
+        device?.ip &&
+        !device?.synthetic &&
+        device?.object_kind !== 'infrastructure' &&
+        !device?.manual_infrastructure
+    );
+}
+
+
+function topologyDeviceProfileUrl(device) {
+    if (typeof topologyPageDeviceProfileUrl === 'function') {
+        return topologyPageDeviceProfileUrl(device);
+    }
+
+    const ip = String(device?.ip || '').trim();
+    return ip
+        ? `/?device=${encodeURIComponent(ip)}`
+        : '';
+}
+
 
 function topologyDeviceButton(device, extraClass = '') {
     const presentation = deviceTypeDetails(
@@ -43,9 +64,15 @@ function topologyDeviceButton(device, extraClass = '') {
         ''
     ).trim();
 
+    const editable = topologyDeviceIsEditable(device);
+    const element = editable ? 'a' : 'button';
+    const interaction = editable
+        ? `href="${esc(topologyDeviceProfileUrl(device))}" data-topology-navigation="device-profile"`
+        : 'type="button"';
+
     return `
-        <button
-          type="button"
+        <${element}
+          ${interaction}
           class="
             topology-node
             topology-device-node
@@ -113,7 +140,7 @@ function topologyDeviceButton(device, extraClass = '') {
             class="topology-node-status"
             aria-label="${device.is_online ? 'Online' : 'Offline'}"
           ></span>
-        </button>
+        </${element}>
     `;
 }
 
@@ -354,6 +381,79 @@ function topologyClientList(clients) {
 }
 
 
+const topologyInfrastructureTerritoryPalette = [
+    '#22d3ee',
+    '#a78bfa',
+    '#60a5fa',
+    '#34d399',
+    '#fbbf24'
+];
+
+
+function topologyInfrastructureTerritoryColour(branch) {
+    const depth = Number(branch?.territoryDepth || 0);
+    return topologyInfrastructureTerritoryPalette[
+        Math.abs(depth) % topologyInfrastructureTerritoryPalette.length
+    ];
+}
+
+
+function topologyInfrastructureTerritoryLabel(branch) {
+    const name = topologyDeviceName(branch?.device);
+    return `${name} connections`;
+}
+
+
+function renderInfrastructureChildGroups(
+    clients,
+    childInfrastructure
+) {
+    const downstream = Array.isArray(childInfrastructure)
+        ? childInfrastructure
+        : [];
+
+    const connected = Array.isArray(clients)
+        ? clients
+        : [];
+
+    return `
+        <div class="topology-infrastructure-child-groups">
+          ${
+              downstream.length
+                  ? `
+                      <section
+                        class="topology-infrastructure-downstream-group"
+                        aria-label="Downstream infrastructure"
+                      >
+                        <div class="topology-infrastructure-group-heading">
+                          Downstream infrastructure
+                        </div>
+                        <div class="topology-nested-infrastructure">
+                          ${downstream
+                              .map(renderInfrastructureColumn)
+                              .join('')}
+                        </div>
+                      </section>
+                    `
+                  : ''
+          }
+
+          <section
+            class="topology-infrastructure-connected-devices"
+            aria-label="Connected Devices"
+          >
+            <div class="topology-infrastructure-group-heading">
+              Direct devices
+            </div>
+            <div class="topology-client-stack">
+              ${topologyClientList(connected)}
+            </div>
+          </section>
+        </div>
+    `;
+}
+
+
 function renderInfrastructureColumn(branch) {
     const childInfrastructure =
         Array.isArray(branch.infrastructure)
@@ -369,8 +469,28 @@ function renderInfrastructureColumn(branch) {
         childInfrastructure.length ||
         clients.length;
 
+    const territoryColour =
+        topologyInfrastructureTerritoryColour(branch);
+
+    const territoryLabel =
+        topologyInfrastructureTerritoryLabel(branch);
+
+    const isSwitch =
+        branch?.device?.device_type === 'switch';
+
+    const territoryClass = isSwitch
+        ? ' topology-switch-territory'
+        : '';
+
     return `
-        <section class="topology-infrastructure-column">
+        <section
+          class="topology-infrastructure-column topology-infrastructure-territory${territoryClass}"
+          aria-label="${esc(territoryLabel)}"
+          style="--topology-territory-colour: ${territoryColour}"
+        >
+          <div class="topology-infrastructure-territory-heading">
+            ${esc(territoryLabel)}
+          </div>
           <div class="topology-infrastructure-root">
             ${topologyDeviceButton(
                 branch.device,
@@ -397,48 +517,10 @@ function renderInfrastructureColumn(branch) {
                       </div>
                     `
                   : `
-                      ${
-                          clients.length
-                              ? `
-                                  <div class="topology-client-stack">
-                                    ${topologyClientList(
-                                        topologySortDevices(
-                                            clients
-                                        )
-                                    )}
-                                  </div>
-                                `
-                              : ''
-                      }
-
-                      ${
-                          childInfrastructure.length
-                              ? `
-                                  <div
-                                    class="topology-nested-infrastructure"
-                                  >
-                                    ${childInfrastructure
-                                        .map(
-                                            renderInfrastructureColumn
-                                        )
-                                        .join('')}
-                                  </div>
-                                `
-                              : ''
-                      }
-
-                      ${
-                          !clients.length &&
-                          !childInfrastructure.length
-                              ? `
-                                  <div
-                                    class="topology-empty-branch"
-                                  >
-                                    No connected devices assigned.
-                                  </div>
-                                `
-                              : ''
-                      }
+                      ${renderInfrastructureChildGroups(
+                          topologySortDevices(clients),
+                          childInfrastructure
+                      )}
                     `
           }
         </section>
@@ -487,19 +569,18 @@ function renderAccessPointColumn(column) {
 
           <div class="topology-column-client-line"></div>
 
-          <div class="topology-client-stack">
-            ${
-                column.focusedRoot
-                    ? `
-                        <div class="topology-path-end">
-                          Selected access point
-                        </div>
-                      `
-                    : topologyClientList(
-                        column.clients
-                    )
-            }
-          </div>
+          ${
+              column.focusedRoot
+                  ? `
+                      <div class="topology-path-end">
+                        Selected access point
+                      </div>
+                    `
+                  : renderInfrastructureChildGroups(
+                      column.clients,
+                      column.infrastructure
+                  )
+          }
         </section>
     `;
 }
@@ -618,6 +699,50 @@ function renderWirelessColumn(column) {
                       `
                     : ''
             }
+          </div>
+        </section>
+    `;
+}
+
+
+function renderDetachedAccessPointPlacements(model) {
+    const placements = Array.isArray(
+        model.detachedAccessPointPlacements
+    )
+        ? model.detachedAccessPointPlacements
+        : [];
+
+    if (!placements.length) {
+        return '';
+    }
+
+    return `
+        <section class="topology-detached-placements">
+          <div class="topology-detached-placements-heading">
+            <div>
+              <strong>Configured placements</strong>
+              <small>
+                These devices have an authoritative parent whose own
+                placement is still Unplaced.
+              </small>
+            </div>
+          </div>
+          <div class="topology-detached-placements-grid">
+            ${placements.map(placement => `
+              <article class="topology-detached-placement">
+                <div class="topology-detached-placement-parent">
+                  <span aria-hidden="true">📡</span>
+                  <div>
+                    <strong>${esc(topologyDeviceName(placement.parent))}</strong>
+                    <small>Unplaced access point · authoritative parent</small>
+                  </div>
+                </div>
+                <div class="topology-detached-placement-line" aria-hidden="true"></div>
+                <div class="topology-client-stack">
+                  ${topologyClientList(placement.clients)}
+                </div>
+              </article>
+            `).join('')}
           </div>
         </section>
     `;
@@ -872,7 +997,7 @@ function renderUnassignedPanel(model) {
 
 function bindTopologyNodes() {
     document
-        .querySelectorAll('[data-topology-ip]')
+        .querySelectorAll('[data-topology-ip]:not(a)')
         .forEach(node => {
             node.addEventListener(
                 'click',
@@ -886,6 +1011,14 @@ function bindTopologyNodes() {
 
 async function selectTopologyDevice(ip) {
     if (!ip) {
+        return;
+    }
+
+    if (
+        typeof renderDeviceOptions !== 'function' ||
+        typeof select === 'undefined' ||
+        !select
+    ) {
         return;
     }
 
@@ -1184,6 +1317,8 @@ function refreshTopology() {
     const fullModel = buildTopologyModel();
     const model = focusTopologyModel(fullModel);
 
+    window.topologyPresentationModel = fullModel;
+
     if (countBadge) {
         countBadge.textContent = model.focused
             ? (
@@ -1269,6 +1404,8 @@ function refreshTopology() {
 
           ${renderTopologyBackbone(model)}
 
+          ${renderDetachedAccessPointPlacements(model)}
+
           <div
             class="topology-route-column-grid"
             style="
@@ -1300,4 +1437,6 @@ function refreshTopology() {
                 refreshTopology();
             }
         );
+
+    return fullModel;
 }

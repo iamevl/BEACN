@@ -11,6 +11,35 @@ function deviceProfileName(device) {
 }
 
 
+function deviceProfileNavigationTarget(location = window.location) {
+    if (!location) {
+        return "";
+    }
+
+    const params = new URLSearchParams(location.search || "");
+    return String(params.get("device") || "").trim();
+}
+
+
+function deviceProfileEditIdentityTarget(location = window.location) {
+    if (!location) {
+        return "";
+    }
+
+    const params = new URLSearchParams(location.search || "");
+    return params.get("edit") === "identity"
+        ? deviceProfileNavigationTarget(location)
+        : "";
+}
+
+
+window.deviceProfileNavigationTarget =
+    deviceProfileNavigationTarget;
+
+window.deviceProfileEditIdentityTarget =
+    deviceProfileEditIdentityTarget;
+
+
 function renderDeviceProfileQuickActions(device) {
     const target =
         document.getElementById("heroQuickActions");

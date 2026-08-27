@@ -387,18 +387,14 @@
       </div>
 
       <div
-        class="topology-stage"
-        id="topologyStage"
+        class="topology-dashboard-summary"
+        id="topologySummary"
         aria-live="polite"
       >
-        Loading network path…
+        Loading topology summary…
       </div>
 
       <div class="topology-dashboard-footer">
-        <span class="muted" id="topologyPlacementSummary">
-          Loading placement summary…
-        </span>
-
         <a class="button-link" href="{{ url_for('topology_page') }}">
           View topology →
         </a>
@@ -776,9 +772,6 @@
   <script src="{{ url_for('static', filename='js/charts.js') }}?v={{ app_version }}"></script>
   <script src="{{ url_for('static', filename='js/device-types.js') }}?v={{ app_version }}"></script>
   <script src="{{ url_for('static', filename='js/devices.js') }}?v={{ app_version }}"></script>
-  <script src="{{ url_for('static', filename='js/topology-tree.js') }}?v={{ app_version }}"></script>
-  <script src="{{ url_for('static', filename='js/topology.js') }}?v={{ app_version }}"></script>
-  <script src="{{ url_for('static', filename='js/topology-view-model.js') }}?v={{ app_version }}"></script>
   <script src="{{ url_for('static', filename='js/dashboard-topology.js') }}?v={{ app_version }}"></script>
   <script src="{{ url_for('static', filename='js/docker.js') }}?v={{ app_version }}"></script>
   <script src="{{ url_for('static', filename='js/health.js') }}?v={{ app_version }}"></script>

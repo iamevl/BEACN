@@ -4,7 +4,8 @@
  * ------------------------------------------------------------------
  * BEACN Canonical Relationship Topology Tree
  *
- * Relationship truth is supplied by /api/relationships.
+ * Product placement truth is supplied by the authoritative topology model.
+ * The normal Map must not consume Relationship Intelligence winners.
  *
  * Nodes may represent:
  *
@@ -360,9 +361,11 @@ function topologyTreeApplyCanonicalRelationships(
 
     relationships.forEach(relationship => {
         if (
-            relationship?.resolved !== true ||
-            relationship?.resolution_status !==
-                "resolved"
+            relationship?.resolved === false ||
+            (
+                relationship?.resolution_status &&
+                relationship.resolution_status !== "resolved"
+            )
         ) {
             return;
         }
@@ -390,6 +393,11 @@ function topologyTreeApplyCanonicalRelationships(
             return;
         }
 
+        const source =
+            relationship.source ||
+            relationship.provider ||
+            "authoritative";
+
         if (node.parent) {
             diagnostics.push({
                 code: "duplicate_canonical_subject",
@@ -401,31 +409,36 @@ function topologyTreeApplyCanonicalRelationships(
 
         topologyTreeSetRelationship(node, parent, {
             transport: relationship.transport,
-            source: relationship.provider,
+            source,
             confidence: relationship.confidence,
             locked: [
                 "manual",
                 "infrastructure"
-            ].includes(relationship.provider),
+            ].includes(source),
             reason: relationship.reason,
             resolutionStatus:
-                relationship.resolution_status
+                relationship.resolution_status ||
+                "resolved"
         });
 
         node.flags.manual =
-            relationship.provider === "manual";
+            source === "manual";
     });
 
-    const unresolved =
-        Array.isArray(
+    const unresolved = [
+        ...(Array.isArray(
             canonicalPayload?.unresolved_relationships
         )
             ? canonicalPayload.unresolved_relationships
-            : [];
+            : []),
+        ...(Array.isArray(canonicalPayload?.unplaced)
+            ? canonicalPayload.unplaced
+            : [])
+    ];
 
     unresolved.forEach(item => {
         const node = topologyTreeResolveNode({
-            objectKind: item.object_kind,
+            objectKind: item.object_kind || item.kind,
             objectId: item.id,
             ref: item.ref
         }, canonicalNodes, nodes, ipNodes);
@@ -441,7 +454,8 @@ function topologyTreeApplyCanonicalRelationships(
             reason:
                 "No canonical relationship was resolved.",
             resolution_status:
-                item.resolution_status || "no_evidence",
+                item.resolution_status ||
+                "no_authoritative_parent",
             diagnostics: Array.isArray(
                 item.resolution_diagnostics
             )
@@ -856,12 +870,28 @@ function buildTopologyTree(
      * only unresolved discovered devices appear
      * in the Unassigned Devices panel.
      */
+    const authoritativeUnplacedRefs =
+        new Set(
+            (Array.isArray(canonicalPayload?.unplaced)
+                ? canonicalPayload.unplaced
+                : []
+            )
+                .map(item => item?.ref)
+                .filter(Boolean)
+        );
+
     const unassigned =
         [...nodes.values()]
             .filter(node =>
                 node.object_kind === "device" &&
-                node !== primaryRouter &&
-                !node.parent
+                (
+                    authoritativeUnplacedRefs.has(node.ref) ||
+                    (
+                        !authoritativeUnplacedRefs.size &&
+                        node !== primaryRouter &&
+                        !node.parent
+                    )
+                )
             );
 
     unassigned.forEach(node => {
