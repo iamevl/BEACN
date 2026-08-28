@@ -7,5 +7,7 @@
   "iperf_port": 5201,
   "restart_delay_seconds": 3,
   "docker_enabled": true,
-  "docker_timeout_seconds": 5
+  "docker_timeout_seconds": 5,
+  "storage_inventory_enabled": false,
+  "smart_health_enabled": false
 }

@@ -20,7 +20,7 @@ except ImportError:
     docker = None
     DockerException = Exception
 
-
+from storage_collector import storage_capabilities, storage_information
 VERSION = "0.9.3"
 
 DEFAULT_CONFIG_PATH = Path("/etc/beacn-node/config.json")
@@ -61,6 +61,8 @@ def load_config():
         "restart_delay_seconds": 3,
         "docker_enabled": True,
         "docker_timeout_seconds": 5,
+        "storage_inventory_enabled": False,
+        "smart_health_enabled": False,
     }
 
     if CONFIG_PATH.exists():
@@ -739,6 +741,7 @@ def status_payload():
         "hardware_monitoring",
         "docker_monitoring",
     ]
+    capabilities.extend(storage_capabilities(CONFIG))
 
     return {
         "agent": {
@@ -771,6 +774,7 @@ def status_payload():
         },
         "hardware": hardware,
         "disks": disk_information(),
+        "storage": storage_information(CONFIG),
         "network_adapters": network_information(),
         "services": {
             "iperf3": iperf_status(),
