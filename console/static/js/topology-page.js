@@ -30,15 +30,6 @@ function topologyPageTypeLabel(node) {
     return topologyPageTypeLabels[node?.type] || node?.type || node?.kind || "Unknown";
 }
 
-function topologyPageNodeIcon(node) {
-    if (node?.type === "internet") return "◉";
-    if (node?.type === "isp_gateway") return "◌";
-    if (node?.type === "router") return "⌁";
-    if (node?.type === "switch") return "⋈";
-    if (node?.type === "access_point") return "⌁";
-    return node?.kind === "infrastructure" ? "◇" : "•";
-}
-
 function topologyPageTransportLabel(transport) {
     const value = String(transport || "").toLowerCase();
     if (value === "wireless") return "Wireless";
@@ -89,22 +80,6 @@ function topologyPageRenderRelationships(relationships, byRef) {
           </tbody>
         </table>
       </div>`;
-}
-
-function topologyPageRenderUnplaced(unplaced) {
-    if (!unplaced.length) return '<p class="topology-page-empty">All discovered devices have an authoritative parent.</p>';
-    return unplaced.map(node => `
-      <article class="topology-unplaced-card">
-        <div class="topology-unplaced-card-heading">
-          <span class="topology-map-icon" aria-hidden="true">${topologyPageNodeIcon(node)}</span>
-          <a class="topology-unplaced-card-link" href="${topologyPageDeviceProfileUrl(node)}">
-            <strong>${topologyPageEscape(topologyPageNodeLabel(node))}</strong>
-            <small>${topologyPageEscape(topologyPageTypeLabel(node))}</small>
-          </a>
-        </div>
-        <span class="topology-unplaced-ip">${topologyPageEscape(node.ip || "IP unavailable")}</span>
-        <a class="topology-assign-action" href="${topologyPageAssignUrl(node)}">Assign <span aria-hidden="true">→</span></a>
-      </article>`).join("");
 }
 
 function topologyPagePlacementCounts(payload, model) {
@@ -173,16 +148,12 @@ function renderAuthoritativeTopology(payload) {
     const relationships = Array.isArray(payload?.relationships)
         ? payload.relationships
         : [];
-    const unplaced = Array.isArray(payload?.unplaced) ? payload.unplaced : [];
     const summary = payload?.summary || {};
 
     document.getElementById("topologyPageSummary").textContent =
         `${summary.devices || 0} devices · ${summary.placed_devices || 0} placed · ${summary.unplaced_devices || 0} unplaced`;
-    document.getElementById("topologyUnplacedCount").textContent = String(unplaced.length);
     document.getElementById("topologyRelationships").innerHTML =
         topologyPageRenderRelationships(relationships, byRef);
-    document.getElementById("topologyUnplaced").innerHTML =
-        topologyPageRenderUnplaced(unplaced);
 
     const model = typeof refreshTopology === "function"
         ? refreshTopology()
@@ -228,6 +199,10 @@ async function loadAuthoritativeTopology() {
             unplaced: topologyPayload.unplaced,
             unresolved_relationships: topologyPayload.unplaced,
         };
+        window.mountIdentityEditor?.({
+            getDevices: () => devices,
+            getInfrastructure: () => infrastructure,
+        });
         renderAuthoritativeTopology(topologyPayload);
     } catch (_error) {
         document.getElementById("topologyPageSummary").textContent = "Topology unavailable";

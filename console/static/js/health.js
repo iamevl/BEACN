@@ -72,6 +72,254 @@ function startDiscoveryElapsedTimer(startedAt) {
 }
 
 
+function healthKnownDevices() {
+
+    return typeof devices !== 'undefined' &&
+        Array.isArray(devices)
+        ? devices
+        : [];
+
+}
+
+
+function healthFlagIsTrue(value) {
+
+    return value === true || value === 1 || value === '1';
+
+}
+
+
+function healthDeviceIsManaged(device) {
+
+    if (typeof device?.agent_managed === 'boolean') {
+        return device.agent_managed;
+    }
+
+    return Boolean(
+        String(device?.agent_version || '').trim()
+    ) || (
+        device?.agent_last_seen !== null &&
+        device?.agent_last_seen !== undefined
+    );
+
+}
+
+
+function healthDeviceIsOnline(device) {
+
+    return healthFlagIsTrue(device?.is_online);
+
+}
+
+
+function healthAgentIsOnline(device) {
+
+    return healthFlagIsTrue(device?.agent_available) &&
+        healthDeviceIsOnline(device);
+
+}
+
+
+function healthDeviceProfileTarget(device) {
+
+    const ip = String(device?.ip || '').trim();
+
+    if (!ip) {
+        return null;
+    }
+
+    const name =
+        device?.display_name ||
+        device?.hostname ||
+        ip;
+
+    return {
+        href: `/?device=${encodeURIComponent(ip)}`,
+        deviceIp: ip,
+        label: `Open ${name} device profile`,
+    };
+
+}
+
+
+function healthFindingNavigation(check) {
+
+    const details = check?.details || {};
+    const knownDevices = healthKnownDevices();
+    let candidates = [];
+
+    if (
+        check?.id === 'agents' &&
+        Number(details.agents_offline) === 1
+    ) {
+        candidates = knownDevices.filter(device =>
+            healthDeviceIsManaged(device) &&
+            !healthAgentIsOnline(device)
+        );
+    }
+
+    if (
+        check?.id === 'devices' &&
+        Number(details.devices_offline) === 1
+    ) {
+        candidates = knownDevices.filter(device =>
+            !healthDeviceIsOnline(device)
+        );
+    }
+
+    return candidates.length === 1
+        ? healthDeviceProfileTarget(candidates[0])
+        : null;
+
+}
+
+
+function navigateHealthFinding(target) {
+
+    if (!target) {
+        return;
+    }
+
+    const href = typeof target === 'string'
+        ? target
+        : target.href;
+
+    if (
+        target.deviceIp &&
+        typeof window.openDashboardDeviceProfile === 'function'
+    ) {
+        const navigation = window.openDashboardDeviceProfile(
+            target.deviceIp
+        );
+        navigation?.catch?.(error => console.error(error));
+        return;
+    }
+
+    if (typeof window.location?.assign === 'function') {
+        window.location.assign(href);
+    } else {
+        window.location.href = href;
+    }
+
+}
+
+
+function bindHealthFindingNavigation() {
+
+    document
+        .querySelectorAll('[data-health-target]')
+        .forEach(row => {
+            row.addEventListener(
+                'click',
+                () => navigateHealthFinding(
+                    {
+                        href: row.dataset.healthTarget,
+                        deviceIp: row.dataset.healthDeviceIp
+                    }
+                )
+            );
+        });
+
+}
+
+
+function renderHealthChecks(checks) {
+
+    let discoveryStartedAt = null;
+
+    const renderedChecks = (Array.isArray(checks) ? checks : [])
+        .map(check => {
+            const icon =
+                check.state === 'ok'
+                    ? '✅'
+                    : check.state === 'warning'
+                        ? '⚠️'
+                        : check.state === 'critical'
+                            ? '❌'
+                            : 'ℹ️';
+
+            const discoveryRunning =
+                check.id === 'discovery' &&
+                check.state === 'info' &&
+                check.details?.running === true;
+
+            if (discoveryRunning) {
+                discoveryStartedAt =
+                    check.details?.started_at || null;
+            }
+
+            const activity = discoveryRunning
+                ? `
+                    <span
+                      class="discovery-spinner"
+                      aria-label="Network discovery running"
+                    >
+                      <img
+                        src="/static/branding/logos/beacn-primary-mark.svg"
+                        alt=""
+                        aria-hidden="true"
+                      >
+                    </span>
+                  `
+                : '';
+
+            const message = discoveryRunning
+                ? `
+                    Discovering network...
+                    Elapsed
+                    <span id="discoveryElapsed">00:00</span>
+                  `
+                : esc(check.message);
+
+            const navigation = healthFindingNavigation(check);
+            const actionable = Boolean(navigation);
+            const tag = actionable ? 'button' : 'div';
+            const attributes = actionable
+                ? `
+                      type="button"
+                      data-health-target="${esc(navigation.href)}"
+                      data-health-device-ip="${esc(navigation.deviceIp || '')}"
+                      aria-label="${esc(navigation.label)}"
+                  `
+                : '';
+            const action = actionable
+                ? '<span class="health-check-action" aria-hidden="true">→</span>'
+                : '';
+
+            return `
+                <${tag}
+                    class="health-check health-check-${check.state}${actionable ? ' health-check-actionable' : ''}"
+                    ${attributes}
+                >
+                    <span
+                      class="health-check-icon"
+                      aria-hidden="true"
+                    >
+                        ${icon}
+                    </span>
+
+                    <span class="health-check-message">
+                        ${message}
+                    </span>
+
+                    ${activity}
+                    ${action}
+                </${tag}>
+            `;
+
+        })
+        .join('');
+
+    document.getElementById('healthChecks').innerHTML =
+        renderedChecks;
+
+    bindHealthFindingNavigation();
+
+    return discoveryStartedAt;
+
+}
+
+
 async function refreshHealth() {
 
     try {
@@ -162,71 +410,8 @@ async function refreshHealth() {
            dockerMetric.textContent =
                h.counts.containers_running;
         }
-        let discoveryStartedAt = null;
-
-        const checks = h.checks.map(check => {
-            const icon =
-                check.state === 'ok'
-                    ? '✅'
-                    : check.state === 'warning'
-                        ? '⚠️'
-                        : check.state === 'critical'
-                            ? '❌'
-                            : 'ℹ️';
-
-            const discoveryRunning =
-                check.id === 'discovery' &&
-                check.state === 'info' &&
-                check.details?.running === true;
-
-            if (discoveryRunning) {
-                discoveryStartedAt =
-                    check.details?.started_at || null;
-            }
-
-            const activity = discoveryRunning
-                ? `
-                    <span
-                      class="discovery-spinner"
-                      aria-label="Network discovery running"
-                    >
-                      <img
-                        src="/static/branding/logos/beacn-primary-mark.svg"
-                        alt=""
-                        aria-hidden="true"
-                      >
-                    </span>
-                  `
-                : '';
-
-            const message = discoveryRunning
-                ? `
-                    Discovering network...
-                    Elapsed
-                    <span id="discoveryElapsed">00:00</span>
-                  `
-                : esc(check.message);
-
-            return `
-                <div class="health-check health-check-${check.state}">
-                    <span
-                      class="health-check-icon"
-                      aria-hidden="true"
-                    >
-                        ${icon}
-                    </span>
-
-                    <span class="health-check-message">
-                        ${message}
-                    </span>
-
-                    ${activity}
-                </div>
-            `;
-
-        }).join('');
-
-        document.getElementById('healthChecks').innerHTML = checks;
+        const discoveryStartedAt =
+            renderHealthChecks(h.checks);
 
         if (discoveryStartedAt) {
             startDiscoveryElapsedTimer(discoveryStartedAt);

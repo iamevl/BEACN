@@ -83,6 +83,39 @@
       !resolved;
   }
 
+  async function openDashboardDeviceProfile(
+    ip,
+    {updateHistory = true} = {}
+  ) {
+    const target = String(ip || '').trim();
+    const device = devices.find(item => item.ip === target);
+
+    if (!device) {
+      return false;
+    }
+
+    window.closeIdentityEditor?.();
+    select.value = target;
+
+    if (updateHistory) {
+      const url = new URL(window.location.href);
+      url.searchParams.set('device', target);
+      url.searchParams.delete('edit');
+      url.hash = '';
+      window.history.pushState(
+        {device: target},
+        '',
+        `${url.pathname}${url.search}`
+      );
+    }
+
+    await details(false);
+    return true;
+  }
+
+  window.openDashboardDeviceProfile =
+    openDashboardDeviceProfile;
+
   function configureLivePolling() {
     if (liveTimer) {
       clearInterval(liveTimer);
@@ -302,13 +335,14 @@
         ? deviceProfileNavigationTarget()
         : '';
 
-    if (
-      requestedDevice &&
-      Array.from(select.options).some(
-        option => option.value === requestedDevice
-      )
-    ) {
-      select.value = requestedDevice;
+    let requestedDeviceLoaded = false;
+
+    if (requestedDevice) {
+      requestedDeviceLoaded =
+        await openDashboardDeviceProfile(
+          requestedDevice,
+          {updateHistory: false}
+        );
     }
 
     if (typeof openRequestedIdentityEditor === 'function') {
@@ -335,5 +369,7 @@
       ? 'Network scan running…'
       : (payload.scan.last_error || '');
 
-    await details(false);
+    if (!requestedDeviceLoaded) {
+      await details(false);
+    }
   }

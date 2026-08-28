@@ -57,6 +57,10 @@ from beacn.management.collectors import (
 from beacn.security import credential_cipher_from_environment
 from beacn.security.access_log import SanitizedAccessLogRequestHandler
 from beacn.services.health import get_health_summary
+from beacn.services.agent_lifecycle import (
+    agent_lifecycle,
+    agent_is_managed,
+)
 from beacn.relationships.evaluation import evaluate_relationships
 from beacn.relationships.topology import build_authoritative_topology
 from beacn.relationships.validation import (
@@ -2023,8 +2027,23 @@ def devices():
         """).fetchall()
 
     payload = []
+    lifecycle_now = datetime.now(timezone.utc)
     for row in rows:
         item = dict(row)
+        item["agent_lifecycle"] = agent_lifecycle(
+            agent_last_seen=item.get("agent_last_seen"),
+            agent_version=item.get("agent_version"),
+            agent_available=item.get("agent_available"),
+            is_online=item.get("is_online"),
+            now=lifecycle_now,
+        )
+        item["agent_managed"] = agent_is_managed(
+            agent_last_seen=item.get("agent_last_seen"),
+            agent_version=item.get("agent_version"),
+            agent_available=item.get("agent_available"),
+            is_online=item.get("is_online"),
+            now=lifecycle_now,
+        )
         device = canonical.get(row["ip"])
         if device:
             item["device_id"] = device.id

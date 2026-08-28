@@ -38,10 +38,11 @@
 
     <p id="topologyPlacementConsistency" class="topology-placement-consistency" hidden></p>
 
+    {% include '_identity_editor.html' %}
+
     <nav class="topology-view-tabs" aria-label="Topology views">
       <button type="button" class="active" data-topology-view="map">Map</button>
       <button type="button" data-topology-view="relationships">Relationships</button>
-      <button type="button" data-topology-view="unplaced">Unplaced <span id="topologyUnplacedCount">0</span></button>
     </nav>
 
     <section class="topology-page-view" data-topology-panel="map">
@@ -62,16 +63,9 @@
       </div>
     </section>
 
-    <section class="topology-page-view" data-topology-panel="unplaced" hidden>
-      <div class="card">
-        <div class="topology-page-section-heading">
-          <div><h2>Unplaced devices</h2><p class="muted">Devices without an authoritative parent remain here until assigned.</p></div>
-        </div>
-        <div id="topologyUnplaced" class="topology-unplaced-grid">Loading unplaced devices…</div>
-      </div>
-    </section>
   </main>
   <script src="{{ url_for('static', filename='js/core.js') }}?v={{ app_version }}"></script>
+  <script src="{{ url_for('static', filename='js/identity-editor.js') }}?v={{ app_version }}"></script>
   <script src="{{ url_for('static', filename='js/topology-page.js') }}?v={{ app_version }}"></script>
   <script src="{{ url_for('static', filename='js/device-types.js') }}?v={{ app_version }}"></script>
   <script src="{{ url_for('static', filename='js/topology-tree.js') }}?v={{ app_version }}"></script>

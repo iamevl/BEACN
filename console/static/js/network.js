@@ -117,36 +117,6 @@
       status.textContent = 'Saved results loaded.';
     });
 
-  const identityEditor =
-    document.getElementById('identityEditor');
-
-  const identityDisplayName =
-    document.getElementById('identityDisplayName');
-
-  const identityDeviceType =
-    document.getElementById('identityDeviceType');
-
-  const identityConnectionMethod =
-    document.getElementById('identityConnectionMethod');
-
-  const identityConnectionParent =
-    document.getElementById('identityConnectionParent');
-
-  const identityManagementUrl =
-    document.getElementById('identityManagementUrl');
-
-  const identityNotes =
-    document.getElementById('identityNotes');
-
-  const identityEditorTarget =
-    document.getElementById('identityEditorTarget');
-
-  const identitySourceBadge =
-    document.getElementById('identitySourceBadge');
-
-  const identityEditorMessage =
-    document.getElementById('identityEditorMessage');
-
   let requestedIdentityOpened = false;
 
 
@@ -162,350 +132,14 @@
       return;
     }
 
-    select.value = target;
     requestedIdentityOpened = true;
-    await openIdentityEditor();
-  }
-
-
-  function notifyTopologyUpdated() {
-    window.dispatchEvent(new CustomEvent('topology:updated'));
-
-    try {
-      window.localStorage.setItem(
-        'beacn-topology-updated',
-        String(Date.now())
-      );
-    } catch (_error) {
-      // Storage may be unavailable; the in-page event still fires.
-    }
-  }
-
-
-  function closeIdentityEditor() {
-    identityEditor.hidden = true;
-    identityEditorMessage.textContent = '';
-  }
-
-
-  function infrastructureDevicesForIdentity() {
-    return devices
-      .filter(device =>
-        ['router', 'switch', 'access_point'].includes(
-          device.device_type
-        )
-      )
-      .sort((left, right) =>
-        (
-          left.display_name ||
-          left.hostname ||
-          left.ip
-        ).localeCompare(
-          right.display_name ||
-          right.hostname ||
-          right.ip
-        )
-      );
-  }
-
-
-  function renderIdentityConnectionParents(
-    selectedParent = ''
-  ) {
-    const currentDevice = selected();
-
-    const discoveredInfrastructure =
-      infrastructureDevicesForIdentity()
-        .filter(device =>
-          device.ip !== currentDevice?.ip
-        );
-
-    const manualInfrastructure =
-      Array.isArray(infrastructure)
-        ? [...infrastructure]
-            .filter(item =>
-              item.infrastructure_type !==
-                'internet'
-            )
-            .sort((left, right) =>
-              String(left.name || '')
-                .localeCompare(
-                  String(right.name || '')
-                )
-            )
-        : [];
-
-    identityConnectionParent.innerHTML = `
-      <option value="">
-        Select infrastructure
-      </option>
-
-      ${
-        manualInfrastructure.length
-          ? `
-              <optgroup label="Manual infrastructure">
-                ${manualInfrastructure.map(item => {
-                  const details = [
-                    item.manufacturer,
-                    item.model,
-                    item.location
-                  ]
-                    .filter(Boolean)
-                    .join(' · ');
-
-                  return `
-                    <option
-                      value="${esc(item.ref)}"
-                    >
-                      🏗️ ${esc(item.name)}
-                      ${
-                        details
-                          ? ` · ${esc(details)}`
-                          : ''
-                      }
-                    </option>
-                  `;
-                }).join('')}
-              </optgroup>
-            `
-          : ''
-      }
-
-      ${
-        discoveredInfrastructure.length
-          ? `
-              <optgroup label="Discovered infrastructure">
-                ${discoveredInfrastructure.map(device => {
-                  const presentation =
-                    deviceTypeDetails(
-                      device.device_type ||
-                      'unknown'
-                    );
-
-                  const name =
-                    device.display_name ||
-                    device.hostname ||
-                    device.ip;
-
-                  return `
-                    <option
-                      value="device:${esc(device.ip)}"
-                    >
-                      ${presentation.icon}
-                      ${esc(name)}
-                      · ${esc(presentation.label)}
-                      · ${esc(device.ip)}
-                    </option>
-                  `;
-                }).join('')}
-              </optgroup>
-            `
-          : ''
-      }
-    `;
-
-    if (
-      selectedParent &&
-      Array.from(
-        identityConnectionParent.options
-      ).some(option =>
-        option.value === selectedParent
-      )
-    ) {
-      identityConnectionParent.value =
-        selectedParent;
-    }
-  }
-
-  function updateIdentityConnectionState() {
-    const automatic =
-      identityConnectionMethod.value === 'automatic';
-
-    identityConnectionParent.disabled = automatic;
-
-    if (automatic) {
-      identityConnectionParent.value = '';
-    }
-  }
-
-
-  async function openIdentityEditor() {
-    const device = selected();
-
-    if (!device) {
-      return;
-    }
-
-    identityDisplayName.value =
-      device.display_name || '';
-
-    identityDeviceType.value =
-      device.device_type || 'unknown';
-
-    identityConnectionMethod.value =
-      device.connection_method || 'automatic';
-
-    identityManagementUrl.value =
-      device.management_url || '';
-
-    identityNotes.value =
-      device.notes || '';
-
-    const selectedParent =
-      device.connection_parent_ref ||
-      (
-        device.connection_parent_ip
-          ? `device:${device.connection_parent_ip}`
-          : ''
-      );
-
-    await renderIdentityConnectionParents(
-      selectedParent
+    await window.openIdentityEditorForDevice?.(
+      devices.find(device => device.ip === target)
     );
-
-    updateIdentityConnectionState();
-
-    identityEditorTarget.textContent =
-      `${device.hostname || device.ip} · ${device.ip}`;
-
-    const source =
-      device.device_type_source || 'unknown';
-
-    identitySourceBadge.textContent =
-      source === 'manual'
-        ? 'Manual'
-        : source === 'agent'
-          ? 'Agent'
-          : source === 'classifier'
-            ? 'Automatic'
-            : 'Unknown';
-
-    identityEditorMessage.textContent = '';
-    identityEditor.hidden = false;
-
-    identityEditor.scrollIntoView({
-      behavior: 'smooth',
-      block: 'nearest'
-    });
-
-    identityDisplayName.focus();
   }
-
-
-  async function saveIdentity() {
-    const device = selected();
-
-    if (!device) {
-      return;
-    }
-
-    const saveButton =
-      document.getElementById('saveIdentityBtn');
-
-    saveButton.disabled = true;
-    identityEditorMessage.textContent =
-      'Saving identity…';
-
-    try {
-      const response = await fetch(
-        `/api/device/${encodeURIComponent(device.ip)}/identity`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            display_name:
-              identityDisplayName.value.trim(),
-            device_type:
-              identityDeviceType.value,
-            connection_method:
-              identityConnectionMethod.value,
-
-            connection_parent_ref:
-              identityConnectionParent.value,
-
-            connection_parent_ip:
-              identityConnectionParent.value
-                .startsWith('device:')
-                  ? identityConnectionParent.value
-                      .slice('device:'.length)
-                  : '',
-            management_url:
-              identityManagementUrl.value.trim(),
-            notes:
-              identityNotes.value.trim()
-          })
-        }
-      );
-
-      const payload = await response.json();
-
-      if (!response.ok || !payload.ok) {
-        throw new Error(
-          payload.error || 'Unable to save identity.'
-        );
-      }
-
-      identityEditorMessage.textContent =
-        'Identity saved.';
-
-      status.textContent =
-        'Manual device identity saved.';
-
-      await refreshDevices();
-      await refreshDeviceTypes();
-
-      /*
-       * Reload the selected device so newly saved profile
-       * metadata is immediately reflected in the hero,
-       * quick actions and Relationship Inspector.
-       */
-      await details(false);
-
-      notifyTopologyUpdated();
-
-      setTimeout(closeIdentityEditor, 650);
-    } catch (error) {
-      identityEditorMessage.textContent =
-        error.message;
-    } finally {
-      saveButton.disabled = false;
-    }
-  }
-
-
-  document.getElementById('editIdentityBtn')
-    .addEventListener('click', openIdentityEditor);
-
-  identityConnectionMethod.addEventListener(
-    'change',
-    updateIdentityConnectionState
-  );
-
-  document.getElementById('cancelIdentityBtn')
-    .addEventListener('click', closeIdentityEditor);
-
-  document.getElementById('saveIdentityBtn')
-    .addEventListener('click', saveIdentity);
-
-  identityDisplayName.addEventListener(
-    'keydown',
-    event => {
-      if (event.key === 'Enter') {
-        event.preventDefault();
-        saveIdentity();
-      }
-
-      if (event.key === 'Escape') {
-        closeIdentityEditor();
-      }
-    }
-  );
-
 
   select.addEventListener('change', async () => {
-    closeIdentityEditor();
+    window.closeIdentityEditor?.();
     await details(false);
     configureLivePolling();
   });
@@ -513,10 +147,53 @@
   window.addEventListener('resize', drawTelemetryChart);
   document.addEventListener('visibilitychange', configureLivePolling);
 
+  window.addEventListener('popstate', async () => {
+    const target =
+      typeof deviceProfileNavigationTarget === 'function'
+        ? deviceProfileNavigationTarget()
+        : '';
+
+    if (target && await window.openDashboardDeviceProfile?.(
+      target,
+      {updateHistory: false}
+    )) {
+      return;
+    }
+
+    const fallback = devices[0]?.ip || '';
+    if (fallback) {
+      await window.openDashboardDeviceProfile?.(
+        fallback,
+        {updateHistory: false}
+      );
+    }
+  });
+
   async function refreshDashboard() {
     await refreshDevices();
     await refreshHealth();
   }
+
+  window.mountIdentityEditor?.({
+    getDevices: () => devices,
+    getInfrastructure: () => infrastructure,
+    onOpen: device => {
+      select.value = device.ip;
+    },
+    onSaved: async () => {
+      await refreshDevices();
+      await refreshDeviceTypes();
+      await details(false);
+    },
+    setStatus: message => {
+      status.textContent = message;
+    },
+  });
+
+  document.getElementById('editIdentityBtn')
+    .addEventListener('click', () => {
+      window.requestIdentityEditorForDevice?.(selected());
+    });
 
   refreshDashboard();
   setInterval(refreshDashboard, 5000);

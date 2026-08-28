@@ -935,6 +935,38 @@ function renderTopologyBackbone(model) {
 }
 
 
+function topologyUnassignedCard(device) {
+    const presentation = deviceTypeDetails(
+        device.device_type || 'unknown'
+    );
+    const ip = String(device.ip || '').trim();
+    const name = topologyDeviceName(device);
+
+    return `
+        <button
+          type="button"
+          class="topology-unplaced-card"
+          data-topology-edit-ip="${esc(ip)}"
+          aria-label="Edit and assign ${esc(name)}"
+        >
+          <span class="topology-unplaced-card-heading">
+            <span class="topology-map-icon" aria-hidden="true">
+              ${presentation.icon}
+            </span>
+            <span class="topology-unplaced-card-copy">
+              <strong>${esc(name)}</strong>
+              <small>${esc(presentation.label)}</small>
+            </span>
+          </span>
+          <span class="topology-unplaced-ip">${esc(ip || 'IP unavailable')}</span>
+          <span class="topology-assign-action">
+            Edit &amp; assign <span aria-hidden="true">→</span>
+          </span>
+        </button>
+    `;
+}
+
+
 function renderUnassignedPanel(model) {
     if (!model.unassigned.length) {
         return `
@@ -964,7 +996,7 @@ function renderUnassignedPanel(model) {
               <p>
                 These devices are known to BEACN but have not
                 been assigned a connection and parent device.
-                Use Edit identity to place them into the map.
+                Use Edit &amp; assign to place them into the map.
               </p>
             </div>
 
@@ -978,17 +1010,8 @@ function renderUnassignedPanel(model) {
             </span>
           </div>
 
-          <div class="topology-unassigned-grid">
-            ${
-                model.unassigned
-                    .map(device =>
-                        topologyDeviceButton(
-                            device,
-                            'topology-unassigned-node'
-                        )
-                    )
-                    .join('')
-            }
+          <div class="topology-unplaced-grid">
+            ${model.unassigned.map(topologyUnassignedCard).join('')}
           </div>
         </section>
     `;
@@ -1004,6 +1027,22 @@ function bindTopologyNodes() {
                 () => selectTopologyDevice(
                     node.dataset.topologyIp
                 )
+            );
+        });
+
+    document
+        .querySelectorAll('[data-topology-edit-ip]')
+        .forEach(card => {
+            card.addEventListener(
+                'click',
+                () => {
+                    const device = devices.find(item =>
+                        item.ip === card.dataset.topologyEditIp
+                    );
+                    if (device) {
+                        window.requestIdentityEditorForDevice?.(device);
+                    }
+                }
             );
         });
 }

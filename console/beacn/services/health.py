@@ -1,9 +1,12 @@
 """Network health assessment for BEACN."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 from beacn.common import db
 from beacn.runtime import scan_state
+from beacn.services.agent_lifecycle import (
+    agent_is_managed,
+)
 from beacn.services.docker_monitor import docker_snapshot
 
 
@@ -79,37 +82,45 @@ def _device_counts():
                 SUM(CASE WHEN is_online = 1 THEN 1 ELSE 0 END)
                     AS devices_online,
                 SUM(CASE WHEN is_online = 0 THEN 1 ELSE 0 END)
-                    AS devices_offline,
-
-                SUM(
-                    CASE
-                        WHEN agent_version IS NOT NULL
-                         AND TRIM(agent_version) <> ''
-                        THEN 1
-                        WHEN agent_last_seen IS NOT NULL
-                        THEN 1
-                        ELSE 0
-                    END
-                ) AS agents_managed,
-
-                SUM(
-                    CASE
-                        WHEN agent_available = 1
-                         AND is_online = 1
-                        THEN 1
-                        ELSE 0
-                    END
-                ) AS agents_online
+                    AS devices_offline
             FROM devices
             """
         ).fetchone()
+
+        agent_rows = conn.execute(
+            """
+            SELECT
+                is_online,
+                agent_available,
+                agent_version,
+                agent_last_seen
+            FROM devices
+            """
+        ).fetchall()
 
     devices_total = int(row["devices_total"] or 0)
     devices_online = int(row["devices_online"] or 0)
     devices_offline = int(row["devices_offline"] or 0)
 
-    agents_managed = int(row["agents_managed"] or 0)
-    agents_online = int(row["agents_online"] or 0)
+    now = datetime.now(timezone.utc)
+    managed_agents = [
+        agent_row
+        for agent_row in agent_rows
+        if agent_is_managed(
+            agent_last_seen=agent_row["agent_last_seen"],
+            agent_version=agent_row["agent_version"],
+            agent_available=agent_row["agent_available"],
+            is_online=agent_row["is_online"],
+            now=now,
+        )
+    ]
+    agents_managed = len(managed_agents)
+    agents_online = sum(
+        1
+        for agent_row in managed_agents
+        if agent_row["agent_available"] == 1
+        and agent_row["is_online"] == 1
+    )
     agents_offline = max(0, agents_managed - agents_online)
 
     return {

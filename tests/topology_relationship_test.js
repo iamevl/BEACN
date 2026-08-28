@@ -41,8 +41,20 @@ const NETWORK_SOURCE = fs.readFileSync(
     "console/static/js/network.js",
     "utf8"
 );
+const IDENTITY_SOURCE = fs.readFileSync(
+    "console/static/js/identity-editor.js",
+    "utf8"
+);
 const PAGE_TEMPLATE = fs.readFileSync(
     "console/templates/topology.html",
+    "utf8"
+);
+const DASHBOARD_TEMPLATE = fs.readFileSync(
+    "console/templates/index.html",
+    "utf8"
+);
+const CSS_SOURCE = fs.readFileSync(
+    "console/static/css/app.css",
     "utf8"
 );
 
@@ -190,12 +202,10 @@ function environment(inventory = [], infra = [], canonical = payload()) {
 function topologyPageEnvironment() {
     const ids = [
         "topologyPageSummary",
-        "topologyUnplacedCount",
         "topologyStage",
         "topologyDeviceCount",
         "topologyPlacementConsistency",
         "topologyRelationships",
-        "topologyUnplaced",
         "topologyLastUpdated",
         "topologyRefresh",
     ];
@@ -763,7 +773,7 @@ test("unparented APs stay Unplaced while assigned APs retain branches", () => {
     assert.doesNotMatch(html, /data-topology-ap-ip="192\.0\.2\.20"/);
 });
 
-test("authoritative counts reconcile across Dashboard, Map, Relationships and Unplaced", () => {
+test("authoritative counts reconcile across Dashboard, Map and Relationships", () => {
     const router = device(22, "router");
     const assignedWap = device(23, "access_point");
     const assignedClient = device(24, "tablet");
@@ -807,21 +817,28 @@ test("normal Map input contains no rich inference fields or endpoint", () => {
     assert.doesNotMatch(TOPOLOGY_SOURCE, /confidence|provider|evidence/);
 });
 
-test("topology relationships and unplaced views expose compact workflow actions", () => {
-    const {context, elements} = topologyPageEnvironment();
-    context.renderAuthoritativeTopology(authoritativePagePayload());
+test("relationships and Map Unassigned expose the consolidated workflow", () => {
+    const router = device(1, "router", {display_name: "Primary router"});
+    const unplaced = device(240, "camera", {display_name: "Unplaced camera"});
+    const {context, elements} = hierarchyPageEnvironment(
+        [router, unplaced],
+        [],
+        payload()
+    );
+    context.refreshTopology();
     const relationships = elements.get("topologyRelationships").innerHTML;
-    const unplaced = elements.get("topologyUnplaced").innerHTML;
+    const map = elements.get("topologyStage").innerHTML;
 
-    assert.match(relationships, /Deck Volumio/);
-    assert.match(relationships, /Main Bedroom WAP/);
-    assert.match(relationships, /Wireless/);
-    assert.match(relationships, /Manual/);
-    assert.match(relationships, /edit=identity#identityEditor/);
+    assert.match(map, /Unassigned devices/);
+    assert.match(map, /Unplaced camera/);
+    assert.match(map, /class="topology-unplaced-card"/);
+    assert.match(map, /data-topology-edit-ip="192\.0\.2\.240"/);
+    assert.match(map, /Edit &amp; assign/);
+    assert.doesNotMatch(map, /topology-unassigned-node/);
+    assert.match(TOPOLOGY_SOURCE, /window\.requestIdentityEditorForDevice/);
+    assert.match(CSS_SOURCE, /\.topology-unplaced-grid[^}]*minmax\(220px/);
+    assert.match(CSS_SOURCE, /\.topology-unplaced-card[^}]*padding: 15px/);
     assert.doesNotMatch(relationships, /confidence|provider|evidence|diagnostic/i);
-    assert.match(unplaced, /Unplaced camera/);
-    assert.match(unplaced, /Assign/);
-    assert.match(unplaced, /device%3A|device=192\.0\.2\.240/);
 });
 
 test("real topology cards navigate to the canonical device profile", () => {
@@ -844,23 +861,6 @@ test("real topology cards navigate to the canonical device profile", () => {
     );
     assert.match(html, /Kal's Bedroom WAP/);
     assert.match(html, /href="\/\?device=192\.0\.2\.1"/);
-});
-
-test("unplaced cards provide normal profile and exact Assign navigation", () => {
-    const {context, elements} = topologyPageEnvironment();
-    const payload = authoritativePagePayload();
-
-    context.renderAuthoritativeTopology(payload);
-    const html = elements.get("topologyUnplaced").innerHTML;
-
-    assert.match(
-        html,
-        /class="topology-unplaced-card-link" href="\/\?device=192\.0\.2\.240"/
-    );
-    assert.match(
-        html,
-        /class="topology-assign-action" href="\/\?device=192\.0\.2\.240&edit=identity#identityEditor"/
-    );
 });
 
 test("relationship Edit targets the exact child identity editor", () => {
@@ -897,15 +897,16 @@ test("identity edit navigation is explicit, canonical and non-mutating", () => {
         }),
         ""
     );
-    assert.match(NETWORK_SOURCE, /await openIdentityEditor\(\)/);
+    assert.match(NETWORK_SOURCE, /requestIdentityEditorForDevice/);
     assert.match(NETWORK_SOURCE, /deviceProfileEditIdentityTarget/);
     assert.match(DEVICE_SOURCE, /deviceProfileNavigationTarget/);
     assert.match(DEVICE_SOURCE, /await openRequestedIdentityEditor\(\)/);
     const requestBlock = NETWORK_SOURCE.slice(
         NETWORK_SOURCE.indexOf("async function openRequestedIdentityEditor"),
-        NETWORK_SOURCE.indexOf("function notifyTopologyUpdated")
+        NETWORK_SOURCE.indexOf("select.addEventListener")
     );
     assert.doesNotMatch(requestBlock, /fetch\(/);
+    assert.match(IDENTITY_SOURCE, /\/api\/device\/\$\{encodeURIComponent\(device\.ip\)\}\/identity/);
 });
 
 test("synthetic topology nodes remain presentation-only", () => {
@@ -945,18 +946,27 @@ test("topology surfaces report a placement contract discrepancy", () => {
 test("topology refresh and dashboard remain compact and placement-aware", () => {
     assert.match(PAGE_SOURCE, /topology:updated/);
     assert.match(PAGE_SOURCE, /beacn-topology-updated/);
-    assert.match(NETWORK_SOURCE, /notifyTopologyUpdated/);
+    assert.match(IDENTITY_SOURCE, /topology:updated/);
+    assert.match(IDENTITY_SOURCE, /localStorage\.setItem/);
     assert.match(PROFILE_SOURCE, /edit.*identity/);
-    assert.doesNotMatch(DASHBOARD_SOURCE, /topologyTree|topologyRelationships|topologyUnplaced/);
+    assert.doesNotMatch(DASHBOARD_SOURCE, /topologyTree|topologyRelationships|topologyUnplaced|Unassigned/);
     assert.match(DASHBOARD_SOURCE, /totals\.devices/);
     assert.match(DASHBOARD_SOURCE, /totals\.placed_devices/);
     assert.match(DASHBOARD_SOURCE, /totals\.unplaced_devices/);
     assert.match(DASHBOARD_SOURCE, /topologySummary/);
+    assert.doesNotMatch(DASHBOARD_TEMPLATE, /dashboardUnassigned|dashboard-unassigned/);
+    assert.match(DASHBOARD_TEMPLATE, /id="topologySummary"/);
+    assert.match(DASHBOARD_TEMPLATE, /View topology →/);
     assert.match(PAGE_TEMPLATE, /data-topology-view="map"/);
+    assert.match(PAGE_TEMPLATE, /data-topology-view="relationships"/);
+    assert.doesNotMatch(PAGE_TEMPLATE, /data-topology-view="unplaced"/);
+    assert.doesNotMatch(PAGE_TEMPLATE, /topologyUnplaced|Unplaced devices/);
     assert.match(PAGE_TEMPLATE, /id="topologyStage"/);
     assert.match(PAGE_TEMPLATE, /filename='js\/topology\.js'/);
     assert.match(PAGE_TEMPLATE, /filename='js\/topology-view-model\.js'/);
     assert.match(PAGE_TEMPLATE, /class="topology-refresh-button"/);
+    assert.match(PAGE_TEMPLATE, /filename='js\/identity-editor\.js'/);
+    assert.match(DASHBOARD_TEMPLATE, /include '_identity_editor\.html'/);
     assert.doesNotMatch(PAGE_TEMPLATE, /topology-path-card/);
 });
 
