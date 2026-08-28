@@ -557,6 +557,7 @@ def test_migration_clean_existing_idempotent_and_schema_equivalence(tmp_path):
         "20260813_01_management_foundation",
         "20260814_01_management_interface_inventory",
         "20260814_02_management_bridge_fdb",
+        "20260828_01_storage_foundation",
     ]
 
 

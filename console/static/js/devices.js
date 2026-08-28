@@ -56,14 +56,28 @@
 
     const payload = await response.json();
 
+    let storage = null;
+    try {
+      const storageResponse = await fetch(
+        `/api/device/${encodeURIComponent(device.ip)}/storage`
+      );
+      if (storageResponse.ok) {
+        const storagePayload = await storageResponse.json();
+        storage = storagePayload.storage || null;
+      }
+    } catch (error) {
+      storage = null;
+    }
+
     current = payload.ok
-      ? payload
+      ? {...payload, storage}
       : {device, agent: null};
 
     render(
       current.device || device,
       current.agent,
-      current.snmp || null
+      current.snmp || null,
+      current.storage || null
     );
     history(current.device || device);
     await loadTelemetry();

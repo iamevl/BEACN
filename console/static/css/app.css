@@ -294,6 +294,11 @@
       padding: 13px;
     }
     .disk-card, .adapter-card, .service-card, .chart-card { margin-bottom: 10px; }
+    .storage-section + .storage-section { margin-top: 24px; }
+    .storage-section h3 { margin: 0 0 6px; }
+    .storage-drive-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+    .physical-drive-card { margin-bottom: 0; min-width: 0; }
+    .storage-empty-state { border: 1px dashed var(--border); border-radius: 12px; padding: 16px; }
     .info-box small { display: block; margin-bottom: 5px; }
     .hardware-summary {
       display: grid;

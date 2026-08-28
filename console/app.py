@@ -118,6 +118,7 @@ from beacn.services.docker_monitor import (
 from beacn.web.api.monitoring import (
     create_monitoring_blueprint,
 )
+from beacn.web.api.storage import create_storage_blueprint
 from beacn.web.api.operations import operations_blueprint
 from beacn.web.api.management import create_management_blueprint
 
@@ -256,6 +257,9 @@ app.register_blueprint(
         ),
         db=lambda: db(),
     )
+)
+app.register_blueprint(
+    create_storage_blueprint(db=lambda: db())
 )
 app.register_blueprint(operations_blueprint)
 

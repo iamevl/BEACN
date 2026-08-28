@@ -240,7 +240,97 @@ const primaryFanRpm = finite(primaryFan?.value);
   }
 
 
-  function render(device, agent, snmp = null) {
+  function storageStateLabel(state) {
+    return {
+      healthy: 'Healthy',
+      warning: 'Warning',
+      critical: 'Critical',
+      unknown: 'Unknown',
+    }[state] || 'Unknown';
+  }
+
+  function storageStateClass(state) {
+    return {
+      healthy: 'good',
+      warning: 'warn',
+      critical: 'bad',
+      unknown: 'muted',
+    }[state] || 'muted';
+  }
+
+  function storageCollectionMessage(collection) {
+    if (!collection) return 'No physical-drive information has been collected yet.';
+    return {
+      unsupported: 'Physical-drive health is not supported by this collector.',
+      permission_denied: 'Physical-drive health requires additional agent permission.',
+      failed: 'Physical-drive health collection failed.',
+      stale: 'Physical-drive health data is stale.',
+    }[collection.status] || collection.reason || 'Physical-drive health is unavailable.';
+  }
+
+  function renderPhysicalStorage(device, storage) {
+    const panel = document.getElementById('tab-storage');
+    if (!panel) return;
+    if (!device) {
+      panel.innerHTML = '<div class="empty">Select a device.</div>';
+      return;
+    }
+
+    const snapshot = storage || {};
+    const summary = snapshot.summary || {
+      drive_count: 0,
+      capacity_bytes: 0,
+      health_state: 'unknown',
+      health_reason: 'No physical-drive information has been collected yet.',
+    };
+    const drives = Array.isArray(snapshot.physical_drives)
+      ? snapshot.physical_drives
+      : [];
+    const collection = snapshot.collection || null;
+    const physicalSummary = `${Number(summary.drive_count || 0)} drive${Number(summary.drive_count || 0) === 1 ? '' : 's'} · ${bytes(summary.capacity_bytes)} · ${storageStateLabel(summary.health_state)}`;
+    const driveCards = drives.length
+      ? drives.map(drive => {
+          const state = drive.health_state || 'unknown';
+          const type = drive.protocol === 'nvme'
+            ? 'NVMe'
+            : String(drive.media_type || 'unknown').toUpperCase();
+          const details = [
+            `${type} · ${bytes(drive.capacity_bytes)}`,
+            drive.temperature_c == null ? '' : `${Number(drive.temperature_c).toFixed(1)}°C`,
+            drive.power_on_hours == null ? '' : `${Number(drive.power_on_hours).toLocaleString()} h powered on`,
+          ].filter(Boolean).join(' · ');
+          return `<div class="disk-card physical-drive-card">
+            <div class="row-between">
+              <strong>${esc(drive.model || 'Unknown physical drive')}</strong>
+              <span class="${storageStateClass(state)}">${storageStateLabel(state)}</span>
+            </div>
+            <div class="muted" style="margin-top:5px">${esc(details)}</div>
+            <div class="secondary" style="margin-top:8px">${esc(drive.health_reason || 'Physical-drive health is unavailable.')}</div>
+          </div>`;
+        }).join('')
+      : `<div class="empty storage-empty-state">
+          <strong>${collection?.status === 'success' ? 'No physical drives reported.' : 'Physical-drive information unavailable.'}</strong>
+          <div class="muted" style="margin-top:6px">${esc(storageCollectionMessage(collection))}</div>
+        </div>`;
+
+    panel.innerHTML = `
+      <section class="storage-section" aria-labelledby="physical-drives-heading">
+        <div class="row-between" style="margin-bottom:12px">
+          <div>
+            <h3 id="physical-drives-heading">Physical Drives</h3>
+            <div class="muted">${esc(physicalSummary)}</div>
+          </div>
+          <span class="badge ${storageStateClass(summary.health_state)}">${storageStateLabel(summary.health_state)}</span>
+        </div>
+        <div class="storage-drive-list">${driveCards}</div>
+      </section>
+      <section class="storage-section" aria-labelledby="volumes-heading">
+        <h3 id="volumes-heading">Volumes</h3>
+        <div id="storage-volumes"></div>
+      </section>`;
+  }
+
+function render(device, agent, snmp = null, storage = null) {
     renderDeviceHeroIdentity(device);
 
     const os = agent?.operating_system;
@@ -293,8 +383,10 @@ const primaryFanRpm = finite(primaryFan?.value);
       </div>
     ` : '<div class="empty">Select a device.</div>';
 
+    renderPhysicalStorage(device, storage);
     const disks = agent?.disks || [];
-    document.getElementById('tab-storage').innerHTML = disks.length
+    const volumesPanel = document.getElementById('storage-volumes');
+    if (volumesPanel) volumesPanel.innerHTML = disks.length
       ? disks.map(disk => {
           const percent = Number(disk.percent) || 0;
           const health = percent >= 95
@@ -327,7 +419,7 @@ const primaryFanRpm = finite(primaryFan?.value);
               ${warning}
             </div>`;
         }).join('')
-      : '<div class="empty">No storage inventory reported.</div>';
+      : '<div class="empty">No filesystem volumes reported.</div>';
 
     const adapters = (agent?.network_adapters || []).filter(adapter =>
       adapter.is_up &&
@@ -444,7 +536,8 @@ const primaryFanRpm = finite(primaryFan?.value);
       render(
         current?.device || device,
         current?.agent || agent,
-        current?.snmp || snmp
+        current?.snmp || snmp,
+        current?.storage || null
       );
       drawTelemetryChart();
     });
@@ -468,4 +561,3 @@ const primaryFanRpm = finite(primaryFan?.value);
     bindRangeButtons();
     drawHardwareHistoryCharts();
   }
-

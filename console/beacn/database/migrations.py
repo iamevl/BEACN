@@ -238,10 +238,99 @@ def _management_bridge_fdb(conn: sqlite3.Connection) -> None:
     """)
 
 
+def _storage_foundation(conn: sqlite3.Connection) -> None:
+    """Add current normalized physical-drive state without raw SMART data."""
+    conn.execute("""
+        CREATE TABLE storage_drives (
+            id TEXT PRIMARY KEY,
+            device_id TEXT NOT NULL,
+            identity_key TEXT NOT NULL,
+            identity_kind TEXT NOT NULL CHECK (
+                identity_kind IN ('wwn', 'eui', 'nguid', 'serial', 'provisional')
+            ),
+            model TEXT,
+            firmware TEXT,
+            protocol TEXT NOT NULL CHECK (
+                protocol IN ('sata', 'sas', 'scsi', 'nvme', 'usb', 'virtio', 'unknown')
+            ),
+            media_type TEXT NOT NULL CHECK (
+                media_type IN ('hdd', 'ssd', 'unknown')
+            ),
+            capacity_bytes INTEGER CHECK (capacity_bytes IS NULL OR capacity_bytes >= 0),
+            current_path TEXT,
+            present INTEGER NOT NULL DEFAULT 1 CHECK (present IN (0, 1)),
+            health_state TEXT NOT NULL CHECK (
+                health_state IN ('healthy', 'warning', 'critical', 'unknown')
+            ),
+            health_reason_code TEXT NOT NULL,
+            health_reason TEXT NOT NULL,
+            temperature_c REAL,
+            power_on_hours INTEGER CHECK (power_on_hours IS NULL OR power_on_hours >= 0),
+            wear_remaining_percent REAL CHECK (
+                wear_remaining_percent IS NULL
+                OR wear_remaining_percent BETWEEN 0 AND 100
+            ),
+            reallocated_sectors INTEGER CHECK (
+                reallocated_sectors IS NULL OR reallocated_sectors >= 0
+            ),
+            pending_sectors INTEGER CHECK (
+                pending_sectors IS NULL OR pending_sectors >= 0
+            ),
+            offline_uncorrectable INTEGER CHECK (
+                offline_uncorrectable IS NULL OR offline_uncorrectable >= 0
+            ),
+            media_errors INTEGER CHECK (media_errors IS NULL OR media_errors >= 0),
+            unsafe_shutdowns INTEGER CHECK (
+                unsafe_shutdowns IS NULL OR unsafe_shutdowns >= 0
+            ),
+            smart_overall TEXT NOT NULL CHECK (
+                smart_overall IN ('passed', 'failed', 'unknown')
+            ),
+            critical_warning INTEGER CHECK (
+                critical_warning IS NULL OR critical_warning >= 0
+            ),
+            smart_status TEXT NOT NULL CHECK (
+                smart_status IN (
+                    'available', 'unsupported', 'permission_denied',
+                    'failed', 'stale', 'unknown'
+                )
+            ),
+            serial TEXT,
+            wwn TEXT,
+            eui TEXT,
+            nguid TEXT,
+            last_collected_at TEXT,
+            last_seen_at TEXT,
+            updated_at TEXT NOT NULL,
+            UNIQUE(device_id, identity_key),
+            FOREIGN KEY(device_id) REFERENCES devices(id) ON DELETE RESTRICT
+        )
+    """)
+    conn.execute("""
+        CREATE INDEX idx_storage_drives_device_present
+        ON storage_drives(device_id, present)
+    """)
+    conn.execute("""
+        CREATE TABLE storage_collection_status (
+            device_id TEXT PRIMARY KEY,
+            status TEXT NOT NULL CHECK (
+                status IN ('success', 'unsupported', 'permission_denied', 'failed', 'stale')
+            ),
+            last_attempted_at TEXT,
+            last_successful_at TEXT,
+            reason_code TEXT,
+            reason TEXT,
+            collector_version TEXT,
+            FOREIGN KEY(device_id) REFERENCES devices(id) ON DELETE RESTRICT
+        )
+    """)
+
+
 DEFAULT_MIGRATIONS = (
     Migration("20260813_01_management_foundation", _management_foundation),
     Migration("20260814_01_management_interface_inventory", _management_interface_inventory),
     Migration("20260814_02_management_bridge_fdb", _management_bridge_fdb),
+    Migration("20260828_01_storage_foundation", _storage_foundation),
 )
 
 
